@@ -1211,7 +1211,33 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
             }
         }
 
+        function atualizarCardValorAquisicaoEstoque() {
+            const elValor = document.getElementById('estoque-valor-aquisicao');
+            const elResumo = document.getElementById('estoque-resumo-unidades');
+            if (!elValor) return;
+
+            let valorTotalAquisicao = 0;
+            let totalUnidades = 0;
+            let produtosComEstoque = 0;
+
+            todosProdutos.forEach(p => {
+                const qtd = Math.max(0, Number(p.estoque || 0));
+                const custo = Math.max(0, Number(p.preco_custo || 0));
+                if (qtd > 0) {
+                    valorTotalAquisicao += qtd * custo;
+                    totalUnidades += qtd;
+                    produtosComEstoque++;
+                }
+            });
+
+            elValor.textContent = formatarValor(valorTotalAquisicao);
+            if (elResumo) {
+                elResumo.textContent = `${totalUnidades} unidade(s) ativa(s) em ${produtosComEstoque} produto(s) com saldo`;
+            }
+        }
+
         function renderizarEstoque(lista) {
+            atualizarCardValorAquisicaoEstoque();
             const tbody = document.getElementById('erp-table-body');
             if(!tbody) return;
             tbody.innerHTML = lista.map(p => {

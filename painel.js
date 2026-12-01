@@ -640,7 +640,12 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
 
             document.getElementById('acerto-consig-id').value = consig.id;
             const inputRepasse = document.getElementById('acerto-percentual-repasse');
-            if(inputRepasse) inputRepasse.value = 0;
+            if(inputRepasse) {
+                inputRepasse.value = 0;
+                inputRepasse.oninput = calcularTotalAcerto;
+                inputRepasse.onkeyup = calcularTotalAcerto;
+                inputRepasse.onchange = calcularTotalAcerto;
+            }
             document.getElementById('acerto-info-responsavel').innerHTML = `<strong>Responsável:</strong> ${consig.responsavel} | <strong>Devolução Prevista:</strong> ${consig.data_acerto ? consig.data_acerto.split('-').reverse().join('/') : '-'}`;
 
             let itensParsed = [];
@@ -685,7 +690,8 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
             });
 
             const inputRepasse = document.getElementById('acerto-percentual-repasse');
-            let percentualRepasse = inputRepasse ? parseFloat(inputRepasse.value) || 0 : 0;
+            const rawRepasse = inputRepasse ? String(inputRepasse.value).replace(',', '.').trim() : '0';
+            let percentualRepasse = parseFloat(rawRepasse) || 0;
             if (percentualRepasse < 0) { percentualRepasse = 0; if(inputRepasse) inputRepasse.value = 0; }
             if (percentualRepasse > 100) { percentualRepasse = 100; if(inputRepasse) inputRepasse.value = 100; }
 

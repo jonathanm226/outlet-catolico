@@ -496,6 +496,7 @@ async function carregarBanco() {
             _supabase.from('outlet_produtos').select('*').order('id', { ascending: false }),
             carregarMapaCustosOutlet()
         ]);
+        if (response.error) throw response.error;
         todosProdutos = (response.data || []).map(p => ({
             ...p,
             preco_custo: mapaCustos[String(p.id)] !== undefined ? mapaCustos[String(p.id)] : (Number(p.preco_custo) || 0)
@@ -505,7 +506,10 @@ async function carregarBanco() {
         renderizarGraficosEstoque();
         renderizarPromocoes();
         atualizarAvisoMedidas();
-    } catch (err) { console.error(err); }
+    } catch (err) {
+        console.error('Erro ao carregar produtos do banco:', err);
+        mostrarMensagem('Não foi possível carregar os produtos do banco de dados. Consulte o console para detalhes.', 'error');
+    }
 }
 
 /* ======= MÓDULO DE CONSIGNAÇÃO ======= */

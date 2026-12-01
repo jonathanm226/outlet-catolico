@@ -324,6 +324,9 @@
         let indiceFotoCard = {};
         let galeriaModalFotos = [];
         let galeriaModalIdx = 0;
+        let observadorFotosVitrine = null;
+        const capasProdutoEmCarregamento = new Map();
+        const FOTO_PRODUTO_PLACEHOLDER = 'https://via.placeholder.com/400x400.png?text=Foto+Indisponível';
 
         /* ======= PROMOÇÕES: preço vigente ======= */
         function hojeISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
@@ -344,7 +347,73 @@
             if (p.imagem_url && p.imagem_url.trim() !== '' && !lista.includes(p.imagem_url)) {
                 lista.unshift(p.imagem_url);
             }
-            return lista.length > 0 ? lista : ['https://via.placeholder.com/400x400.png?text=Foto+Indisponível'];
+            return lista.length > 0 ? lista : [FOTO_PRODUTO_PLACEHOLDER];
+        }
+
+        async function carregarCapaProduto(p) {
+            if (p._capaCarregada) return p.imagem_url || FOTO_PRODUTO_PLACEHOLDER;
+            const chave = String(p.id);
+            if (capasProdutoEmCarregamento.has(chave)) return capasProdutoEmCarregamento.get(chave);
+
+            const carregamento = (async () => {
+                const { data, error } = await _supabase
+                    .from('outlet_produtos')
+                    .select('imagem_url')
+                    .eq('id', p.id)
+                    .maybeSingle();
+                if (error) throw error;
+                p.imagem_url = data ? data.imagem_url : '';
+                p._capaCarregada = true;
+                return p.imagem_url || FOTO_PRODUTO_PLACEHOLDER;
+            })();
+            capasProdutoEmCarregamento.set(chave, carregamento);
+            try {
+                return await carregamento;
+            } finally {
+                capasProdutoEmCarregamento.delete(chave);
+            }
+        }
+
+        function carregarFotosVisiveisVitrine() {
+            if (observadorFotosVitrine) observadorFotosVitrine.disconnect();
+            const imagens = document.querySelectorAll('#product-grid img[data-product-image-id]');
+            const carregarImagem = async img => {
+                const produto = todosProdutos.find(p => String(p.id) === img.dataset.productImageId);
+                if (!produto) return;
+                try {
+                    const url = await carregarCapaProduto(produto);
+                    if (img.isConnected) img.src = url;
+                } catch (err) {
+                    console.error('Erro ao carregar foto do produto:', err);
+                    if (img.isConnected) img.src = FOTO_PRODUTO_PLACEHOLDER;
+                }
+                img.removeAttribute('data-product-image-id');
+            };
+
+            if (!('IntersectionObserver' in window)) {
+                imagens.forEach(img => carregarImagem(img));
+                return;
+            }
+            observadorFotosVitrine = new IntersectionObserver(entries => {
+                entries.forEach(entry => {
+                    if (!entry.isIntersecting) return;
+                    observadorFotosVitrine.unobserve(entry.target);
+                    carregarImagem(entry.target);
+                });
+            }, { rootMargin: '200px' });
+            imagens.forEach(img => observadorFotosVitrine.observe(img));
+        }
+
+        async function carregarGaleriaProduto(p) {
+            if (p._galeriaCarregada) return;
+            const { data, error } = await _supabase
+                .from('outlet_produtos')
+                .select('imagem_url,imagens_urls')
+                .eq('id', p.id)
+                .maybeSingle();
+            if (error) throw error;
+            if (!data) throw new Error('Produto não encontrado ao carregar as fotos.');
+            Object.assign(p, data, { _capaCarregada: true, _galeriaCarregada: true });
         }
 
         document.addEventListener("DOMContentLoaded", async () => {
@@ -370,7 +439,10 @@
 
         async function carregarProdutos() {
             try {
-                const { data, error } = await _supabase.from('outlet_produtos').select('*').order('id', { ascending: false });
+                const { data, error } = await _supabase
+                    .from('outlet_produtos')
+                    .select('id,sku,nome,preco,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
+                    .order('id', { ascending: false });
                 if (error) throw error;
                 todosProdutos = data || [];
                 filtrarVitrine();
@@ -414,26 +486,12 @@
                 let semEstoque = (p.estoque || 0) <= 0;
                 let precoStr = precoVigente(p).toFixed(2).replace('.', ',');
                 let promo = emPromocao(p);
-                let fotos = obterFotosProduto(p);
-                let idxAtual = indiceFotoCard[p.id] || 0;
-                if (idxAtual >= fotos.length) idxAtual = 0;
-
-                const temMultiplas = fotos.length > 1;
-                const navFotosHtml = temMultiplas ? `
-                    <button type="button" class="card-gallery-nav card-gallery-prev" onclick="event.stopPropagation(); trocarFotoCard('${p.id}', -1)" aria-label="Foto anterior"><i class="fa-solid fa-chevron-left"></i></button>
-                    <button type="button" class="card-gallery-nav card-gallery-next" onclick="event.stopPropagation(); trocarFotoCard('${p.id}', 1)" aria-label="Próxima foto"><i class="fa-solid fa-chevron-right"></i></button>
-                    <div class="card-gallery-dots" id="dots-card-${p.id}">
-                        ${fotos.map((_, i) => `<span class="card-gallery-dot ${i === idxAtual ? 'active' : ''}"></span>`).join('')}
-                    </div>
-                ` : '';
-
                 return `
                     <div class="product-card">
                         ${semEstoque ? '<span class="badge-out">ESGOTADO</span>' : ''}
                         ${promo ? '<span class="badge-promo">PROMOÇÃO</span>' : ''}
                         <div class="product-img-wrapper" onclick="abrirGaleriaProduto('${p.id}')">
-                            <img id="img-card-${p.id}" src="${fotos[idxAtual]}" alt="${p.nome}" class="product-img" loading="lazy">
-                            ${navFotosHtml}
+                            <img id="img-card-${p.id}" src="${p.imagem_url || FOTO_PRODUTO_PLACEHOLDER}" data-product-image-id="${p.id}" alt="${p.nome}" class="product-img" loading="lazy">
                         </div>
                         <div class="product-info">
                             <div>
@@ -456,6 +514,7 @@
                     </div>
                 `;
             }).join('');
+            carregarFotosVisiveisVitrine();
         }
 
         function trocarFotoCard(id, passo) {
@@ -479,13 +538,23 @@
             }
         }
 
-        function abrirGaleriaProduto(id) {
+        async function abrirGaleriaProduto(id) {
             const p = todosProdutos.find(item => String(item.id) === String(id));
             if (!p) return;
+
+            try {
+                await carregarGaleriaProduto(p);
+            } catch (err) {
+                console.error('Erro ao carregar galeria do produto:', err);
+                alert('Não foi possível carregar as fotos deste produto. Tente novamente.');
+                return;
+            }
 
             galeriaModalFotos = obterFotosProduto(p);
             galeriaModalIdx = indiceFotoCard[p.id] || 0;
             if (galeriaModalIdx >= galeriaModalFotos.length) galeriaModalIdx = 0;
+            const capa = document.getElementById(`img-card-${p.id}`);
+            if (capa) capa.src = galeriaModalFotos[0];
 
             document.getElementById('galeria-produto-titulo').textContent = p.nome || 'Produto';
             const temMultiplas = galeriaModalFotos.length > 1;

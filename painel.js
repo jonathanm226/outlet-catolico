@@ -639,6 +639,8 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
             if(!consig) return;
 
             document.getElementById('acerto-consig-id').value = consig.id;
+            const inputRepasse = document.getElementById('acerto-percentual-repasse');
+            if(inputRepasse) inputRepasse.value = 0;
             document.getElementById('acerto-info-responsavel').innerHTML = `<strong>Responsável:</strong> ${consig.responsavel} | <strong>Devolução Prevista:</strong> ${consig.data_acerto ? consig.data_acerto.split('-').reverse().join('/') : '-'}`;
 
             let itensParsed = [];
@@ -664,7 +666,7 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
 
         function calcularTotalAcerto() {
             let linhas = document.querySelectorAll('#tbody-acerto-itens tr');
-            let totalGeral = 0;
+            let totalBruto = 0;
 
             linhas.forEach(tr => {
                 let preco = Number(tr.getAttribute('data-preco'));
@@ -679,10 +681,26 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
                 let devolvido = max - vendida;
                 tdDevolvido.textContent = `${devolvido} un`;
 
-                totalGeral += (vendida * preco);
+                totalBruto += (vendida * preco);
             });
 
-            document.getElementById('acerto-total-calculado').textContent = `R$ ${totalGeral.toFixed(2).replace('.',',')}`;
+            const inputRepasse = document.getElementById('acerto-percentual-repasse');
+            let percentualRepasse = inputRepasse ? parseFloat(inputRepasse.value) || 0 : 0;
+            if (percentualRepasse < 0) { percentualRepasse = 0; if(inputRepasse) inputRepasse.value = 0; }
+            if (percentualRepasse > 100) { percentualRepasse = 100; if(inputRepasse) inputRepasse.value = 100; }
+
+            const valorRepasse = totalBruto * (percentualRepasse / 100);
+            const totalLiquido = Math.max(0, totalBruto - valorRepasse);
+
+            const elBruto = document.getElementById('acerto-total-bruto');
+            const elPerc = document.getElementById('acerto-label-percentual');
+            const elRepasse = document.getElementById('acerto-valor-repasse');
+            const elLiquido = document.getElementById('acerto-total-calculado');
+
+            if (elBruto) elBruto.textContent = `R$ ${totalBruto.toFixed(2).replace('.', ',')}`;
+            if (elPerc) elPerc.textContent = String(percentualRepasse).replace('.', ',');
+            if (elRepasse) elRepasse.textContent = `R$ ${valorRepasse.toFixed(2).replace('.', ',')}`;
+            if (elLiquido) elLiquido.textContent = `R$ ${totalLiquido.toFixed(2).replace('.', ',')}`;
         }
 
         async function confirmarFechamentoAcerto() {
@@ -696,8 +714,9 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
             let linhas = document.querySelectorAll('#tbody-acerto-itens tr');
             let novosItensVendidos = [];
             let itensDevolvidos = [];
-            let totalEfetivoVendido = 0;
+            let totalBrutoVendido = 0;
             let formaPgto = document.getElementById('acerto-forma-pagamento').value;
+            let percentualRepasse = Math.min(100, Math.max(0, parseFloat(document.getElementById('acerto-percentual-repasse')?.value) || 0));
 
             try {
                 linhas.forEach((tr, index) => {
@@ -712,7 +731,7 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
                             preco: itemOrig.preco,
                             qtd: vendida
                         });
-                        totalEfetivoVendido += (vendida * itemOrig.preco);
+                        totalBrutoVendido += (vendida * itemOrig.preco);
                     }
 
                     if(devolvido > 0) {
@@ -725,6 +744,9 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
                     }
                 });
 
+                const valorRepasse = Number((totalBrutoVendido * (percentualRepasse / 100)).toFixed(2));
+                const totalLiquidoLoja = Number(Math.max(0, totalBrutoVendido - valorRepasse).toFixed(2));
+
                 for(const item of itensDevolvidos) {
                     const { error } = await _supabase
                         .from('outlet_produtos')
@@ -735,16 +757,19 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
 
                 const { error: errorConsignacao } = await _supabase.from('outlet_consignacoes').update({
                     status: 'Concluído',
-                    total_estimado: totalEfetivoVendido
+                    total_estimado: totalLiquidoLoja
                 }).eq('id', idConsig);
                 if(errorConsignacao) throw errorConsignacao;
 
                 if(novosItensVendidos.length > 0) {
+                    const sufixoRepasse = percentualRepasse > 0
+                        ? ` (Repasse ${String(percentualRepasse).replace('.', ',')}%: R$ ${valorRepasse.toFixed(2).replace('.', ',')})`
+                        : '';
                     const { error: errorVenda } = await _supabase.from('outlet_vendas').insert([{
-                        cliente_nome: `Consignado - ${consigOriginal.responsavel}`,
+                        cliente_nome: `Consignado - ${consigOriginal.responsavel}${sufixoRepasse}`,
                         cliente_telefone: consigOriginal.telefone || '',
                         itens: JSON.stringify(novosItensVendidos),
-                        total: totalEfetivoVendido,
+                        total: totalLiquidoLoja,
                         status: 'Confirmado',
                         forma_pagamento: formaPgto
                     }]);

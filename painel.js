@@ -1,4 +1,4 @@
-const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
+const SUPABASE_URL = "[https://doecoosuqibzdsyadsyg.supabase.co](https://doecoosuqibzdsyadsyg.supabase.co)";
         const SUPABASE_KEY = "sb_publishable_-30z4xAhwJPYmy1bfSEjCw_loKUe8uL";
         const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -23,6 +23,10 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
         let produtosEstoqueNormal = [];
         let alertaVencimentoJaAvisado = false;
         const DIAS_ALERTA_VENCIMENTO = 5;
+
+        let fotosProdutoModal = [];
+        let salvandoProdutoEmAndamento = false;
+        const MAX_FOTOS_PRODUTO = 8;
 
         /* ======= PROMOÇÕES: preço vigente (volta ao original sozinho após a data final) ======= */
         function hojeISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
@@ -56,7 +60,7 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
             toast.className = `toast ${tipo}`;
             toast.innerHTML = `${icon} <span style="flex:1;">${texto}</span>`;
             container.appendChild(toast);
-            setTimeout(() => toast.remove(), 3000);
+            setTimeout(() => toast.remove(), 3500);
         }
 
         async function inicializarAcessoAdmin() {
@@ -489,14 +493,14 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
         async function carregarBanco() {
             try {
                 const [response, mapaCustos] = await Promise.all([
-                    _supabase.from('outlet_produtos').select('*'),
+                    _supabase.from('outlet_produtos').select('*').order('id', { ascending: false }),
                     carregarMapaCustosOutlet()
                 ]);
                 todosProdutos = (response.data || []).map(p => ({
                     ...p,
                     preco_custo: mapaCustos[String(p.id)] !== undefined ? mapaCustos[String(p.id)] : (Number(p.preco_custo) || 0)
                 }));
-                renderizarEstoque(todosProdutos);
+                filtrarEstoque();
                 renderizarPDV(todosProdutos);
                 renderizarGraficosEstoque();
                 renderizarPromocoes();
@@ -652,7 +656,7 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
             try { itensParsed = typeof consig.itens === 'string' ? JSON.parse(consig.itens) : consig.itens; } catch(e) { itensParsed = []; }
 
             let tbody = document.getElementById('tbody-acerto-itens');
-            tbody.innerHTML = itensParsed.map((it, idx) => `
+            tbody.innerHTML = itensParsed.map((it) => `
                 <tr data-id="${it.id}" data-preco="${it.preco}" data-max="${it.qtd}">
                     <td style="font-weight:600; font-size:0.85rem;">${it.nome}</td>
                     <td style="text-align:center;">${it.qtd} un</td>
@@ -1009,7 +1013,7 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
         }
         
         function removerDoCaixa(id, preco) {
-            let index = listaCaixa.findIndex(it => it.id === id);
+            let index = listaCaixa.findIndex(it => String(it.id) === String(id));
             if(index > -1) {
                 totalCaixa -= Number(preco);
                 if(listaCaixa[index].qtd > 1) { listaCaixa[index].qtd--; }
@@ -1101,17 +1105,178 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
             }
         }
 
+        /* ======= GALERIA DE MÚLTIPLAS FOTOS + COMPRESSÃO E UPLOAD STORAGE ======= */
+        function extrairListaFotosProduto(p) {
+            let lista = [];
+            if (Array.isArray(p.imagens_urls)) {
+                lista = p.imagens_urls.filter(u => typeof u === 'string' && u.trim() !== '');
+            } else if (typeof p.imagens_urls === 'string' && p.imagens_urls.trim() !== '') {
+                try {
+                    const parsed = JSON.parse(p.imagens_urls);
+                    if (Array.isArray(parsed)) lista = parsed.filter(u => typeof u === 'string' && u.trim() !== '');
+                } catch (_) {}
+            }
+            if (p.imagem_url && p.imagem_url.trim() !== '' && !lista.includes(p.imagem_url)) {
+                lista.unshift(p.imagem_url);
+            }
+            return lista;
+        }
+
+        function renderizarGaleriaModalProduto() {
+            const container = document.getElementById('galeria-fotos-preview');
+            if (!container) return;
+
+            if (fotosProdutoModal.length === 0) {
+                container.innerHTML = '<p style="text-align:center; color:#888; font-size:0.8rem; padding:20px 0;">Nenhuma foto adicionada. Selecione uma ou mais imagens acima.</p>';
+                return;
+            }
+
+            container.innerHTML = `<div class="galeria-fotos-grid">` + fotosProdutoModal.map((item, idx) => `
+                <div class="foto-thumb-item ${idx === 0 ? 'capa' : ''}">
+                    <img src="${item.url}" alt="Foto ${idx + 1}">
+                    ${idx === 0 ? '<span class="foto-thumb-badge">CAPA</span>' : ''}
+                    <div class="foto-thumb-actions">
+                        ${idx > 0 ? `<button type="button" class="foto-thumb-btn star" title="Definir como capa" onclick="definirFotoCapaModal(${idx})"><i class="fa-solid fa-star"></i></button>` : ''}
+                        <button type="button" class="foto-thumb-btn del" title="Remover foto" onclick="removerFotoModal(${idx})"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                </div>
+            `).join('') + `</div>`;
+        }
+
+        function definirFotoCapaModal(index) {
+            if (index <= 0 || index >= fotosProdutoModal.length) return;
+            const [escolhida] = fotosProdutoModal.splice(index, 1);
+            fotosProdutoModal.unshift(escolhida);
+            renderizarGaleriaModalProduto();
+        }
+
+        function removerFotoModal(index) {
+            const removida = fotosProdutoModal[index];
+            if (removida && removida.url && removida.url.startsWith('blob:')) {
+                URL.revokeObjectURL(removida.url);
+            }
+            fotosProdutoModal.splice(index, 1);
+            renderizarGaleriaModalProduto();
+        }
+
+        function comprimirImagemArquivo(file, maxDim = 1000, qualidade = 0.82) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                const objectUrl = URL.createObjectURL(file);
+                img.onload = () => {
+                    URL.revokeObjectURL(objectUrl);
+                    let { width, height } = img;
+                    if (width > maxDim || height > maxDim) {
+                        if (width > height) {
+                            height = Math.round((height * maxDim) / width);
+                            width = maxDim;
+                        } else {
+                            width = Math.round((width * maxDim) / height);
+                            height = maxDim;
+                        }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    canvas.toBlob(
+                        (blob) => {
+                            if (!blob) return reject(new Error('Falha ao comprimir imagem.'));
+                            resolve(blob);
+                        },
+                        'image/jpeg',
+                        qualidade
+                    );
+                };
+                img.onerror = () => {
+                    URL.revokeObjectURL(objectUrl);
+                    reject(new Error('Arquivo de imagem inválido.'));
+                };
+                img.src = objectUrl;
+            });
+        }
+
+        function blobParaDataURL(blob) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = () => reject(new Error('Erro ao ler imagem comprimida.'));
+                reader.readAsDataURL(blob);
+            });
+        }
+
+        async function uploadFotoProdutoStorage(blob) {
+            const nomeArquivo = `prod_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
+            const { error } = await _supabase.storage
+                .from('produtos')
+                .upload(nomeArquivo, blob, { contentType: 'image/jpeg', upsert: false });
+
+            if (error) {
+                console.warn('Fallback para DataURL comprimido (verifique bucket produtos no Storage):', error.message);
+                return await blobParaDataURL(blob);
+            }
+
+            const { data } = _supabase.storage.from('produtos').getPublicUrl(nomeArquivo);
+            return data.publicUrl;
+        }
+
+        async function adicionarFotosProduto(inputElement) {
+            const arquivos = Array.from(inputElement.files || []);
+            inputElement.value = '';
+            if (arquivos.length === 0) return;
+
+            const vagas = MAX_FOTOS_PRODUTO - fotosProdutoModal.length;
+            if (vagas <= 0) {
+                mostrarMensagem(`Limite máximo de ${MAX_FOTOS_PRODUTO} fotos por produto.`, 'warning');
+                return;
+            }
+
+            const selecionados = arquivos.slice(0, vagas);
+            if (arquivos.length > vagas) {
+                mostrarMensagem(`Apenas ${vagas} foto(s) adicionada(s) (limite de ${MAX_FOTOS_PRODUTO}).`, 'warning');
+            }
+
+            const statusEl = document.getElementById('status-processamento-foto');
+            if (statusEl) {
+                statusEl.style.display = 'block';
+                statusEl.textContent = `Otimizando ${selecionados.length} imagem(ns)...`;
+            }
+
+            try {
+                for (const file of selecionados) {
+                    const blobComprimido = await comprimirImagemArquivo(file);
+                    const previewUrl = URL.createObjectURL(blobComprimido);
+                    fotosProdutoModal.push({ url: previewUrl, blob: blobComprimido });
+                }
+                renderizarGaleriaModalProduto();
+            } catch (err) {
+                mostrarMensagem('Não foi possível processar uma das fotos: ' + err.message, 'error');
+            } finally {
+                if (statusEl) statusEl.style.display = 'none';
+            }
+        }
+
+        function acionarCamera() { document.getElementById('input-camera').click(); }
+
         function abrirModalProduto(id) {
             id = id || null;
-            var form = document.getElementById('form-produto');
+            const form = document.getElementById('form-produto');
             form.reset();
+
+            fotosProdutoModal.forEach(f => {
+                if (f.url && f.url.startsWith('blob:')) URL.revokeObjectURL(f.url);
+            });
+            fotosProdutoModal = [];
+
             if (id) {
                 document.getElementById('modal-title').textContent = 'Editar Produto';
-                var p = todosProdutos.find(item => String(item.id) === String(id));
+                const p = todosProdutos.find(item => String(item.id) === String(id));
                 if (p) {
                     document.getElementById('form-id').value = p.id;
-                    document.getElementById('form-imagem-base64').value = p.imagem_url || '';
-                    document.getElementById('preview-foto').src = p.imagem_url || 'https://via.placeholder.com/100';
+                    const fotosExistentes = extrairListaFotosProduto(p);
+                    fotosProdutoModal = fotosExistentes.map(url => ({ url }));
+                    document.getElementById('form-imagem-base64').value = fotosExistentes[0] || '';
                     document.getElementById('form-nome').value = p.nome || '';
                     document.getElementById('form-sku').value = p.sku || '';
                     document.getElementById('form-preco-custo').value = p.preco_custo != null ? p.preco_custo : 0;
@@ -1125,14 +1290,23 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
             } else {
                 document.getElementById('modal-title').textContent = 'Novo Produto';
                 document.getElementById('form-id').value = '';
+                document.getElementById('form-imagem-base64').value = '';
                 document.getElementById('form-preco-custo').value = '';
-                document.getElementById('preview-foto').src = 'https://via.placeholder.com/100';
             }
+
+            renderizarGaleriaModalProduto();
             calcularMargemLucroModal();
             document.getElementById('modal-produto').classList.add('active');
         }
 
-        function fecharModalProduto() { document.getElementById('modal-produto').classList.remove('active'); }
+        function fecharModalProduto() {
+            if (salvandoProdutoEmAndamento) return;
+            fotosProdutoModal.forEach(f => {
+                if (f.url && f.url.startsWith('blob:')) URL.revokeObjectURL(f.url);
+            });
+            fotosProdutoModal = [];
+            document.getElementById('modal-produto').classList.remove('active');
+        }
 
         async function salvarPrecoCustoOutlet(produtoId, precoCusto, precoVenda) {
             const margem = precoVenda > 0 ? Number((((precoVenda - precoCusto) / precoVenda) * 100).toFixed(2)) : 0;
@@ -1149,42 +1323,106 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
 
         async function salvarProduto(e) {
             e.preventDefault();
-            var id = document.getElementById('form-id').value;
-            var precoVenda = parseFloat(document.getElementById('form-preco').value);
-            var precoCusto = parseFloat(document.getElementById('form-preco-custo').value) || 0;
-            var payload = {
-                imagem_url: document.getElementById('form-imagem-base64').value,
-                nome: document.getElementById('form-nome').value,
-                sku: document.getElementById('form-sku').value,
-                preco: precoVenda,
-                estoque: parseInt(document.getElementById('form-estoque').value),
-                peso_kg: parseFloat(document.getElementById('form-peso').value) || null,
-                comprimento_cm: parseFloat(document.getElementById('form-comprimento').value) || null,
-                largura_cm: parseFloat(document.getElementById('form-largura').value) || null,
-                altura_cm: parseFloat(document.getElementById('form-altura').value) || null
-            };
+            if (salvandoProdutoEmAndamento) return;
+
+            const btnSalvar = document.getElementById('btn-salvar-produto');
+            const btnCancelar = document.getElementById('btn-cancelar-produto');
+            const statusEl = document.getElementById('status-processamento-foto');
+
+            const id = document.getElementById('form-id').value.trim();
+            const nome = document.getElementById('form-nome').value.trim();
+            const precoVenda = parseFloat(document.getElementById('form-preco').value);
+            const precoCusto = parseFloat(document.getElementById('form-preco-custo').value) || 0;
+            const estoque = parseInt(document.getElementById('form-estoque').value, 10);
+
+            if (!nome || isNaN(precoVenda) || isNaN(estoque)) {
+                mostrarMensagem('Preencha nome, preço de venda e estoque corretamente.', 'warning');
+                return;
+            }
+
+            salvandoProdutoEmAndamento = true;
+            if (btnSalvar) { btnSalvar.disabled = true; btnSalvar.textContent = 'Salvando...'; }
+            if (btnCancelar) btnCancelar.disabled = true;
 
             try {
-                let produtoSalvoId = id;
+                const urlsFinais = [];
+                for (let i = 0; i < fotosProdutoModal.length; i++) {
+                    const item = fotosProdutoModal[i];
+                    if (item.blob) {
+                        if (statusEl) {
+                            statusEl.style.display = 'block';
+                            statusEl.textContent = `Enviando foto ${i + 1} de ${fotosProdutoModal.length}...`;
+                        }
+                        const urlPublica = await uploadFotoProdutoStorage(item.blob);
+                        urlsFinais.push(urlPublica);
+                    } else if (item.url) {
+                        urlsFinais.push(item.url);
+                    }
+                }
+
+                const payload = {
+                    imagem_url: urlsFinais[0] || '',
+                    imagens_urls: urlsFinais,
+                    nome,
+                    sku: document.getElementById('form-sku').value.trim(),
+                    preco: precoVenda,
+                    estoque,
+                    peso_kg: parseFloat(document.getElementById('form-peso').value) || null,
+                    comprimento_cm: parseFloat(document.getElementById('form-comprimento').value) || null,
+                    largura_cm: parseFloat(document.getElementById('form-largura').value) || null,
+                    altura_cm: parseFloat(document.getElementById('form-altura').value) || null
+                };
+
+                let registroSalvo = null;
                 if (id) {
-                    var res = await _supabase.from('outlet_produtos').update(payload).eq('id', id).select().single();
-                    if(res.error) throw res.error;
-                    if(res.data && res.data.id) produtoSalvoId = res.data.id;
+                    const res = await _supabase
+                        .from('outlet_produtos')
+                        .update(payload)
+                        .eq('id', id)
+                        .select();
+                    if (res.error) throw res.error;
+                    if (!res.data || res.data.length === 0) {
+                        throw new Error('O banco não confirmou a atualização deste produto (verifique permissões/RLS de outlet_produtos).');
+                    }
+                    registroSalvo = res.data[0];
                 } else {
-                    var res = await _supabase.from('outlet_produtos').insert([payload]).select().single();
-                    if(res.error) throw res.error;
-                    if(res.data && res.data.id) produtoSalvoId = res.data.id;
+                    const res = await _supabase
+                        .from('outlet_produtos')
+                        .insert([payload])
+                        .select();
+                    if (res.error) throw res.error;
+                    if (!res.data || res.data.length === 0) {
+                        throw new Error('O banco não confirmou o cadastro do produto (verifique permissões/RLS de outlet_produtos).');
+                    }
+                    registroSalvo = res.data[0];
                 }
 
-                if (produtoSalvoId !== undefined && produtoSalvoId !== null && produtoSalvoId !== '') {
-                    await salvarPrecoCustoOutlet(produtoSalvoId, precoCusto, precoVenda);
+                await salvarPrecoCustoOutlet(registroSalvo.id, precoCusto, precoVenda);
+
+                const produtoAtualizado = { ...registroSalvo, preco_custo: precoCusto };
+                const idxExistente = todosProdutos.findIndex(p => String(p.id) === String(registroSalvo.id));
+                if (idxExistente > -1) {
+                    todosProdutos[idxExistente] = produtoAtualizado;
+                } else {
+                    todosProdutos.unshift(produtoAtualizado);
                 }
 
+                salvandoProdutoEmAndamento = false;
                 fecharModalProduto();
-                await carregarBanco();
-                mostrarMensagem('Produto e preço de custo salvos com sucesso!');
-            } catch(err) {
+                filtrarEstoque();
+                renderizarPDV(todosProdutos);
+                renderizarGraficosEstoque();
+                renderizarPromocoes();
+                atualizarAvisoMedidas();
+                mostrarMensagem(`Produto "${registroSalvo.nome}" salvo com sucesso!`);
+            } catch (err) {
+                console.error('Erro ao salvar produto:', err);
                 mostrarMensagem('Erro ao salvar no banco: ' + err.message, 'error');
+            } finally {
+                salvandoProdutoEmAndamento = false;
+                if (statusEl) statusEl.style.display = 'none';
+                if (btnSalvar) { btnSalvar.disabled = false; btnSalvar.textContent = 'Salvar no Banco'; }
+                if (btnCancelar) btnCancelar.disabled = false;
             }
         }
         
@@ -1255,8 +1493,14 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
                     ? `<span class="badge-status ${badgeMargemClass}" title="Lucro unitário: R$ ${lucroUnit.toFixed(2).replace('.', ',')}">${margem.toFixed(1).replace('.', ',')}%</span><br><small style="font-size:0.72rem; color:#666;">+R$ ${lucroUnit.toFixed(2).replace('.', ',')}</small>`
                     : `<span style="font-size:0.78rem; color:#999;">-</span>`;
 
+                const fotosProd = extrairListaFotosProduto(p);
+                const fotoCapa = fotosProd[0] || '[https://via.placeholder.com/45](https://via.placeholder.com/45)';
+                const badgeQtdFotos = fotosProd.length > 1
+                    ? `<span style="display:block; font-size:0.68rem; color:var(--brand-burgundy); font-weight:700; margin-top:2px;">+${fotosProd.length - 1} foto(s)</span>`
+                    : '';
+
                 return `<tr>
-                    <td><img src="${p.imagem_url || 'https://via.placeholder.com/45'}" onerror="this.src='https://via.placeholder.com/45'"></td>
+                    <td style="text-align:center;"><img src="${fotoCapa}" onerror="this.src='[https://via.placeholder.com/45](https://via.placeholder.com/45)'">${badgeQtdFotos}</td>
                     <td style="font-size:0.8rem; color:#666;">${p.sku || '-'}</td>
                     <td style="font-weight:600;">${p.nome}${temMedidas(p) ? '' : ' <i class="fa-solid fa-triangle-exclamation" style="color:#C98A00;" title="Faltam peso e medidas para calcular o frete"></i>'}</td>
                     <td style="color:#555;">R$ ${custo.toFixed(2).replace('.', ',')}</td>
@@ -1294,7 +1538,6 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
         function renderizarVendas(lista) {
             const tbody = document.getElementById('erp-vendas-body');
             
-            // Combinar vendas normais e consignações concluídas/pendentes para exibição unificada
             let listaConsignasFormatadas = todasConsignacoes.map(c => ({
                 id: 'CONS-' + c.id,
                 cliente_nome: `Consignado: ${c.responsavel}`,
@@ -1859,19 +2102,6 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
             };
             leitor.readAsText(arq, 'UTF-8');
         }
-
-        function acionarCamera() { document.getElementById('input-camera').click(); }
-        function converterArquivoParaBase64(inputElement) {
-            var file = inputElement.files[0];
-            if (file) {
-                var reader = new FileReader();
-                reader.onload = function(e) {
-                    document.getElementById('form-imagem-base64').value = e.target.result;
-                    document.getElementById('preview-foto').src = e.target.result;
-                };
-                reader.readAsDataURL(file);
-            }
-        }
         
         function filtrarTipoCusto(tipo, cardElement) {
             filtroTipoCustoAtual = tipo;
@@ -1880,4 +2110,4 @@ const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
             aplicarFiltrosTabelaCustos();
         }
 
-console.log('painel.js v2 carregado');
+console.log('painel.js v3 carregado');

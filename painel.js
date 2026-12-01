@@ -1282,6 +1282,31 @@ async function uploadFotoProdutoStorage(blob) {
     return data.publicUrl;
 }
 
+async function mapearComConcorrencia(itens, limite, callback) {
+    const resultados = new Array(itens.length);
+    let proximoIndice = 0;
+    let houveErro = false;
+    let erro;
+
+    const trabalhadores = Array.from({ length: Math.min(limite, itens.length) }, async () => {
+        while (proximoIndice < itens.length && !houveErro) {
+            const indice = proximoIndice++;
+            try {
+                resultados[indice] = await callback(itens[indice], indice);
+            } catch (err) {
+                if (!houveErro) {
+                    erro = err;
+                    houveErro = true;
+                }
+            }
+        }
+    });
+
+    await Promise.all(trabalhadores);
+    if (houveErro) throw erro;
+    return resultados;
+}
+
 async function adicionarFotosProduto(inputElement) {
     const arquivos = Array.from(inputElement.files || []);
     inputElement.value = '';
@@ -1412,31 +1437,34 @@ async function salvarProduto(e) {
     if (btnSalvar) { btnSalvar.disabled = true; btnSalvar.textContent = 'Salvando...'; }
     if (btnCancelar) btnCancelar.disabled = true;
 
+    let produtoPrincipalSalvo = false;
     try {
-        const urlsFinais = [];
-        for (let i = 0; i < fotosProdutoModal.length; i++) {
-            const item = fotosProdutoModal[i];
+        let fotosProcessadas = 0;
+        if (statusEl && fotosProdutoModal.length > 0) {
+            statusEl.style.display = 'block';
+            statusEl.textContent = `Preparando ${fotosProdutoModal.length} foto(s)...`;
+        }
+        const urlsFinais = (await mapearComConcorrencia(fotosProdutoModal, 3, async (item) => {
+            let urlFinal = '';
             if (item.blob) {
-                if (statusEl) {
-                    statusEl.style.display = 'block';
-                    statusEl.textContent = `Enviando foto ${i + 1} de ${fotosProdutoModal.length}...`;
-                }
-                const urlPublica = await uploadFotoProdutoStorage(item.blob);
-                urlsFinais.push(urlPublica);
+                urlFinal = await uploadFotoProdutoStorage(item.blob);
             } else if (item.url) {
                 if (item.url.startsWith('data:image/')) {
-                    if (statusEl) {
-                        statusEl.style.display = 'block';
-                        statusEl.textContent = `Migrando foto ${i + 1} de ${fotosProdutoModal.length} para o Storage...`;
-                    }
                     const resposta = await fetch(item.url);
+                    if (!resposta.ok) throw new Error('Não foi possível carregar uma foto existente para migrá-la.');
                     const blobComprimido = await comprimirImagemArquivo(await resposta.blob());
-                    urlsFinais.push(await uploadFotoProdutoStorage(blobComprimido));
+                    urlFinal = await uploadFotoProdutoStorage(blobComprimido);
                 } else {
-                    urlsFinais.push(item.url);
+                    urlFinal = item.url;
                 }
             }
-        }
+            fotosProcessadas++;
+            if (statusEl) {
+                statusEl.style.display = 'block';
+                statusEl.textContent = `Processando fotos: ${fotosProcessadas} de ${fotosProdutoModal.length}...`;
+            }
+            return urlFinal;
+        })).filter(Boolean);
 
         const payload = {
             imagem_url: urlsFinais[0] || '',
@@ -1475,6 +1503,14 @@ async function salvarProduto(e) {
             registroSalvo = res.data[0];
         }
 
+        fotosProdutoModal.forEach(foto => {
+            if (foto.url && foto.url.startsWith('blob:')) URL.revokeObjectURL(foto.url);
+        });
+        fotosProdutoModal = urlsFinais.map(url => ({ url }));
+        document.getElementById('form-id').value = registroSalvo.id;
+        document.getElementById('form-imagem-base64').value = urlsFinais[0] || '';
+        produtoPrincipalSalvo = true;
+
         await salvarPrecoCustoOutlet(registroSalvo.id, precoCusto, precoVenda);
 
         const produtoAtualizado = { ...registroSalvo, preco_custo: precoCusto };
@@ -1495,7 +1531,11 @@ async function salvarProduto(e) {
         mostrarMensagem(`Produto "${registroSalvo.nome}" salvo com sucesso!`);
     } catch (err) {
         console.error('Erro ao salvar produto:', err);
-        mostrarMensagem('Erro ao salvar no banco: ' + err.message, 'error');
+        if (produtoPrincipalSalvo) {
+            mostrarMensagem('Produto salvo, mas o histórico de custo falhou: ' + err.message + '. Tente novamente neste mesmo formulário.', 'error');
+        } else {
+            mostrarMensagem('Erro ao salvar no banco: ' + err.message, 'error');
+        }
     } finally {
         salvandoProdutoEmAndamento = false;
         if (statusEl) statusEl.style.display = 'none';

@@ -375,7 +375,10 @@
                 todosProdutos = data || [];
                 filtrarVitrine();
             } catch (err) {
-                console.error("Erro ao carregar:", err);
+                console.error("Erro ao carregar produtos do banco:", err);
+                document.getElementById('resultado-count').textContent = 'Não foi possível carregar os produtos.';
+                document.getElementById('product-grid').innerHTML =
+                    '<p style="grid-column:1/-1; text-align:center; padding:40px; color:#842029;">Não foi possível carregar os produtos do banco de dados. Atualize a página ou verifique a conexão.</p>';
             }
         }
 

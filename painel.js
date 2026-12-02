@@ -1275,6 +1275,9 @@ async function uploadFotoProdutoStorage(blob) {
         .upload(nomeArquivo, blob, { contentType: 'image/jpeg', upsert: false });
 
     if (error) {
+        if (error.message && error.message.toLowerCase().includes('row-level security')) {
+            throw new Error('O Storage recusou o envio por falta de permissão. Entre com uma conta administrativa e confira a política de INSERT do bucket "produtos".');
+        }
         throw new Error('Não foi possível enviar a foto ao Storage do Supabase. Verifique o bucket "produtos" e as permissões de envio: ' + error.message);
     }
 
@@ -1430,6 +1433,14 @@ async function salvarProduto(e) {
 
     if (!nome || isNaN(precoVenda) || isNaN(estoque)) {
         mostrarMensagem('Preencha nome, preço de venda e estoque corretamente.', 'warning');
+        return;
+    }
+
+    const possuiFotoPendente = fotosProdutoModal.some(item =>
+        item.blob || (item.url && item.url.startsWith('data:image/'))
+    );
+    if (possuiFotoPendente && !sessaoAdmin) {
+        mostrarMensagem('Entre com uma conta administrativa na seção de vendas antes de enviar fotos de produtos.', 'warning');
         return;
     }
 
@@ -2229,4 +2240,4 @@ function filtrarTipoCusto(tipo, cardElement) {
     aplicarFiltrosTabelaCustos();
 }
 
-console.log('painel.js v7 carregado');
+console.log('painel.js v8 carregado');

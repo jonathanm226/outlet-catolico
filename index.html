@@ -72,6 +72,9 @@
         .card-gallery-dot.active { background: var(--brand-gold); transform: scale(1.2); }
 
         .product-info { padding: 15px; display: flex; flex-direction: column; flex-grow: 1; justify-content: space-between; }
+        .variant-selectors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+        .variant-selectors label { display: block; color: #666; font-size: 0.72rem; font-weight: 700; margin-bottom: 4px; }
+        .variant-selectors select { width: 100%; padding: 8px; border: 1px solid #CCC; border-radius: 6px; background: #FFF; font-size: 0.82rem; }
         .badge-out { position: absolute; top: 10px; right: 10px; background: var(--danger-red); color: #FFF; font-size: 0.7rem; font-weight: 700; padding: 4px 8px; border-radius: 4px; z-index: 4; }
         .badge-promo { position: absolute; top: 10px; left: 10px; background: var(--brand-gold); color: #000; font-size: 0.7rem; font-weight: 700; padding: 4px 8px; border-radius: 4px; z-index: 4; }
         
@@ -441,16 +444,22 @@
             try {
                 const { data, error } = await _supabase
                     .from('outlet_produtos')
-                    .select('id,sku,nome,preco,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
+                    .select('id,sku,nome,modelo,tamanho,cor,preco,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
                     .order('id', { ascending: false });
                 if (error) throw error;
                 todosProdutos = data || [];
                 filtrarVitrine();
             } catch (err) {
                 console.error("Erro ao carregar produtos do banco:", err);
-                document.getElementById('resultado-count').textContent = 'Não foi possível carregar os produtos.';
+                const migracaoPendente = err.code === '42703' && /modelo|tamanho|cor/i.test(err.message || '');
+                const mensagem = migracaoPendente
+                    ? 'Aplique a migração de variantes no Supabase antes de carregar o catálogo.'
+                    : 'Não foi possível carregar os produtos do banco de dados. Atualize a página ou verifique a conexão.';
+                document.getElementById('resultado-count').textContent = migracaoPendente
+                    ? 'Atualização do banco necessária.'
+                    : 'Não foi possível carregar os produtos.';
                 document.getElementById('product-grid').innerHTML =
-                    '<p style="grid-column:1/-1; text-align:center; padding:40px; color:#842029;">Não foi possível carregar os produtos do banco de dados. Atualize a página ou verifique a conexão.</p>';
+                    `<p style="grid-column:1/-1; text-align:center; padding:40px; color:#842029;">${mensagem}</p>`;
             }
         }
 
@@ -467,50 +476,207 @@
             let ordem = forcarOrdem || document.getElementById('filtro-ordem-loja').value;
             if(forcarOrdem) document.getElementById('filtro-ordem-loja').value = forcarOrdem;
             
-            let filtrados = todosProdutos.filter(p => (p.nome || '').toLowerCase().includes(termo));
-            if(categoriaAtual !== '') filtrados = filtrados.filter(p => (p.nome || '').toLowerCase().includes(categoriaAtual));
+            let filtrados = todosProdutos.filter(p => [p.nome, p.modelo, p.tamanho, p.cor, p.sku]
+                .some(valor => (valor || '').toLowerCase().includes(termo)));
+            if(categoriaAtual !== '') filtrados = filtrados.filter(p =>
+                (p.modelo || p.nome || '').toLowerCase().includes(categoriaAtual));
 
             if (ordem === 'estoque') filtrados = filtrados.filter(p => (p.estoque || 0) > 0);
-            else if (ordem === 'menor-preco') filtrados.sort((a, b) => precoVigente(a) - precoVigente(b));
-            else if (ordem === 'maior-preco') filtrados.sort((a, b) => precoVigente(b) - precoVigente(a));
 
-            document.getElementById('resultado-count').textContent = `Exibindo ${filtrados.length} produtos`;
+            const porModelo = new Map();
+            filtrados.forEach(p => {
+                const modelo = String(p.modelo || p.nome || '').trim();
+                const chave = modelo.toLocaleLowerCase() || String(p.id);
+                if (!porModelo.has(chave)) porModelo.set(chave, []);
+                porModelo.get(chave).push(p);
+            });
+            let grupos = [];
+            porModelo.forEach(produtos => {
+                const temVariantes = produtos.length > 1 &&
+                    produtos.some(p => (p.tamanho || '').trim() || (p.cor || '').trim());
+                if (temVariantes) {
+                    grupos.push({ modelo: produtos[0].modelo || produtos[0].nome || 'Produto', produtos });
+                } else {
+                    produtos.forEach(p => grupos.push({
+                        modelo: p.modelo || p.nome || 'Produto',
+                        produtos: [p]
+                    }));
+                }
+            });
+            if (ordem === 'menor-preco') grupos.sort((a, b) =>
+                Math.min.apply(null, a.produtos.map(precoVigente)) - Math.min.apply(null, b.produtos.map(precoVigente)));
+            else if (ordem === 'maior-preco') grupos.sort((a, b) =>
+                Math.max.apply(null, b.produtos.map(precoVigente)) - Math.max.apply(null, a.produtos.map(precoVigente)));
+
+            document.getElementById('resultado-count').textContent = `Exibindo ${grupos.length} produtos`;
             const grid = document.getElementById('product-grid');
             
-            if(filtrados.length === 0) {
+            if(grupos.length === 0) {
                 grid.innerHTML = '<p style="grid-column: 1/-1; text-align:center; padding: 40px; color:#888;">Nenhum produto encontrado.</p>';
                 return;
             }
 
-            grid.innerHTML = filtrados.map(p => {
-                let semEstoque = (p.estoque || 0) <= 0;
-                let precoStr = precoVigente(p).toFixed(2).replace('.', ',');
-                let promo = emPromocao(p);
+            const escaparHtml = valor => String(valor == null ? '' : valor).replace(/[&<>"']/g, caractere => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[caractere]);
+            const ordenarTamanhos = valores => {
+                const ordemTamanhos = ['PP', 'P', 'M', 'G', 'GG', 'XG', 'XGG', 'EG', 'U', 'ÚNICO'];
+                return valores.sort((a, b) => {
+                    const nomeA = a.nome || 'Único';
+                    const nomeB = b.nome || 'Único';
+                    const ia = ordemTamanhos.indexOf(nomeA.toLocaleUpperCase());
+                    const ib = ordemTamanhos.indexOf(nomeB.toLocaleUpperCase());
+                    if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+                    return nomeA.localeCompare(nomeB, 'pt-BR', { numeric: true, sensitivity: 'base' });
+                });
+            };
+            const agruparVariantesPorCor = produtos => {
+                const cores = [];
+                produtos.forEach(p => {
+                    const nomeCor = (p.cor || '').trim();
+                    const chaveCor = nomeCor.toLocaleLowerCase();
+                    let cor = cores.find(item => item.chave === chaveCor);
+                    if (!cor) {
+                        cor = { chave: chaveCor, nome: nomeCor, produtos: [] };
+                        cores.push(cor);
+                    }
+                    cor.produtos.push(p);
+                });
+                return cores;
+            };
+            const obterTamanhosPorCor = cor => {
+                const tamanhos = [];
+                cor.produtos.forEach(p => {
+                    const tamanho = (p.tamanho || '').trim();
+                    const chave = tamanho.toLocaleLowerCase();
+                    let item = tamanhos.find(opcao => opcao.chave === chave);
+                    if (!item) {
+                        item = { chave, nome: tamanho, produto: p };
+                        tamanhos.push(item);
+                    } else if (Number(p.estoque) > Number(item.produto.estoque)) {
+                        item.produto = p;
+                    }
+                });
+                return ordenarTamanhos(tamanhos);
+            };
+            const modelosRenderizados = grupos.map((grupo, indice) => {
+                const produtos = grupo.produtos;
+                const varianteInicial = produtos.find(p => Number(p.estoque) > 0) || produtos[0];
+                const temOpcoes = produtos.some(p => (p.tamanho || '').trim() || (p.cor || '').trim());
+                const cores = agruparVariantesPorCor(produtos);
+                const indiceCorInicial = Math.max(0, cores.findIndex(cor => cor.produtos.some(p => String(p.id) === String(varianteInicial.id))));
+                const tamanhosIniciais = obterTamanhosPorCor(cores[indiceCorInicial]);
+                const selecionadoInicial = tamanhosIniciais.find(item => String(item.produto.id) === String(varianteInicial.id))
+                    || tamanhosIniciais.find(item => Number(item.produto.estoque) > 0)
+                    || tamanhosIniciais[0];
+                const produtoInicial = selecionadoInicial ? selecionadoInicial.produto : varianteInicial;
+                const preco = precoVigente(produtoInicial).toFixed(2).replace('.', ',');
+                const promo = emPromocao(produtoInicial);
+                const optionsCores = cores.map((cor, i) => {
+                    const esgotada = cor.produtos.every(p => Number(p.estoque) <= 0);
+                    const rotulo = cor.nome || 'Padrão';
+                    return `<option value="${i}" ${i === indiceCorInicial ? 'selected' : ''}>${escaparHtml(rotulo)}${esgotada ? ' (Esgotada)' : ''}</option>`;
+                }).join('');
+                const optionsTamanhos = tamanhosIniciais.map(item => {
+                    const rotulo = item.nome || 'Único';
+                    const esgotado = Number(item.produto.estoque) <= 0;
+                    return `<option value="${escaparHtml(item.produto.id)}" ${String(item.produto.id) === String(produtoInicial.id) ? 'selected' : ''} ${esgotado ? 'disabled' : ''}>${escaparHtml(rotulo)}${esgotado ? ' (Esgotado)' : ''}</option>`;
+                }).join('');
+                const identificadorImagem = escaparHtml(produtoInicial.id);
                 return `
-                    <div class="product-card">
-                        ${semEstoque ? '<span class="badge-out">ESGOTADO</span>' : ''}
-                        ${promo ? '<span class="badge-promo">PROMOÇÃO</span>' : ''}
-                        <div class="product-img-wrapper" onclick="abrirGaleriaProduto('${p.id}')">
-                            <img id="img-card-${p.id}" src="${p.imagem_url || FOTO_PRODUTO_PLACEHOLDER}" data-product-image-id="${p.id}" alt="${p.nome}" class="product-img" loading="lazy">
+                    <div class="product-card" data-product-group="${indice}">
+                        <span class="badge-out" style="${Number(produtoInicial.estoque) > 0 ? 'display:none;' : ''}">ESGOTADO</span>
+                        <span class="badge-promo" style="${promo ? '' : 'display:none;'}">PROMOÇÃO</span>
+                        <div class="product-img-wrapper" data-product-id="${identificadorImagem}">
+                            <img src="${FOTO_PRODUTO_PLACEHOLDER}" data-product-image-id="${identificadorImagem}" alt="${escaparHtml(grupo.modelo)}" class="product-img" loading="lazy">
                         </div>
                         <div class="product-info">
                             <div>
-                                <p style="font-size:0.75rem; color:#999; margin-bottom:4px;">SKU: ${p.sku || '-'}</p>
-                                <h4 style="font-size:0.95rem; margin-bottom:10px;">${p.nome || 'Produto'}</h4>
+                                <p class="variant-sku" style="font-size:0.75rem; color:#999; margin-bottom:4px;">SKU: ${escaparHtml(produtoInicial.sku || '-')}</p>
+                                <h4 style="font-size:0.95rem; margin-bottom:10px;">${escaparHtml(grupo.modelo)}</h4>
+                                ${temOpcoes ? `
+                                    <div class="variant-selectors">
+                                        <div>
+                                            <label>Cor / Paleta</label>
+                                            <select class="variant-color">${optionsCores}</select>
+                                        </div>
+                                        <div>
+                                            <label>Tamanho</label>
+                                            <select class="variant-size">${optionsTamanhos}</select>
+                                        </div>
+                                    </div>
+                                ` : ''}
                             </div>
                             <div>
-                                ${promo ? `<p style="font-size:0.8rem; color:#999; text-decoration:line-through;">R$ ${Number(p.preco || 0).toFixed(2).replace('.', ',')}</p>` : ''}
-                                <p style="font-weight:700; color:var(--brand-burgundy); font-size:1.3rem; margin-bottom: 4px;">R$ ${precoStr}</p>
-                                ${promo ? `<p style="font-size:0.72rem; color:var(--brand-text-brown); font-weight:600; margin-bottom:4px;">Promoção até ${formatarDataBR(p.promocao_fim)}</p>` : ''}
-                                ${semEstoque 
-                                    ? `<button class="btn-add-cart" style="background:#6C757D;" disabled>Esgotado</button>`
-                                    : `<button class="btn-add-cart" onclick="adicionarAoCarrinho('${p.id}')"><i class="fa-solid fa-cart-plus"></i> Adicionar ao Carrinho</button>`
-                                }
+                                <p class="variant-price-original" style="font-size:0.8rem; color:#999; text-decoration:line-through; ${promo ? '' : 'display:none;'}">R$ ${Number(produtoInicial.preco || 0).toFixed(2).replace('.', ',')}</p>
+                                <p class="variant-price" style="font-weight:700; color:var(--brand-burgundy); font-size:1.3rem; margin-bottom:4px;">R$ ${preco}</p>
+                                <p class="variant-promo-date" style="font-size:0.72rem; color:var(--brand-text-brown); font-weight:600; margin-bottom:4px; ${promo ? '' : 'display:none;'}">Promoção até ${formatarDataBR(produtoInicial.promocao_fim)}</p>
+                                <p class="variant-stock" style="font-size:0.78rem; color:#666;">Estoque: ${Number(produtoInicial.estoque) || 0} un</p>
+                                <button class="btn-add-cart" data-product-id="${identificadorImagem}" ${Number(produtoInicial.estoque) <= 0 ? 'disabled style="background:#6C757D;"' : ''}><i class="fa-solid fa-cart-plus"></i> ${Number(produtoInicial.estoque) > 0 ? 'Adicionar ao Carrinho' : 'Esgotado'}</button>
                             </div>
                         </div>
                     </div>
                 `;
-            }).join('');
+            });
+            grid.innerHTML = modelosRenderizados.join('');
+            grid.querySelectorAll('.product-card').forEach(card => {
+                const indice = Number(card.dataset.productGroup);
+                const grupo = grupos[indice];
+                const corSelect = card.querySelector('.variant-color');
+                const tamanhoSelect = card.querySelector('.variant-size');
+                const cores = agruparVariantesPorCor(grupo.produtos);
+                const atualizarProdutoSelecionado = produto => {
+                    if (!produto) return;
+                    const esgotado = Number(produto.estoque) <= 0;
+                    const promocao = emPromocao(produto);
+                    card.dataset.selectedProductId = produto.id;
+                    card.querySelector('.variant-sku').textContent = `SKU: ${produto.sku || '-'}`;
+                    card.querySelector('.variant-price').textContent = `R$ ${precoVigente(produto).toFixed(2).replace('.', ',')}`;
+                    const precoOriginal = card.querySelector('.variant-price-original');
+                    precoOriginal.textContent = `R$ ${Number(produto.preco || 0).toFixed(2).replace('.', ',')}`;
+                    precoOriginal.style.display = promocao ? '' : 'none';
+                    const promoData = card.querySelector('.variant-promo-date');
+                    promoData.textContent = `Promoção até ${formatarDataBR(produto.promocao_fim)}`;
+                    promoData.style.display = promocao ? '' : 'none';
+                    card.querySelector('.variant-stock').textContent = `Estoque: ${Number(produto.estoque) || 0} un`;
+                    card.querySelector('.badge-out').style.display = esgotado ? '' : 'none';
+                    card.querySelector('.badge-promo').style.display = promocao ? '' : 'none';
+                    const botao = card.querySelector('.btn-add-cart');
+                    botao.dataset.productId = produto.id;
+                    botao.disabled = esgotado;
+                    botao.style.background = esgotado ? '#6C757D' : '';
+                    botao.innerHTML = `<i class="fa-solid fa-cart-plus"></i> ${esgotado ? 'Esgotado' : 'Adicionar ao Carrinho'}`;
+                    const wrapper = card.querySelector('.product-img-wrapper');
+                    const imagem = card.querySelector('.product-img');
+                    wrapper.dataset.productId = produto.id;
+                    imagem.alt = `${grupo.modelo}${produto.tamanho ? ` - ${produto.tamanho}` : ''}${produto.cor ? ` - ${produto.cor}` : ''}`;
+                    imagem.dataset.productImageId = produto.id;
+                    imagem.src = produto._capaCarregada ? (produto.imagem_url || FOTO_PRODUTO_PLACEHOLDER) : FOTO_PRODUTO_PLACEHOLDER;
+                    carregarFotosVisiveisVitrine();
+                };
+                if (corSelect && tamanhoSelect) {
+                    const preencherTamanhos = () => {
+                        const cor = cores[Number(corSelect.value)];
+                        const itens = obterTamanhosPorCor(cor);
+                        const disponivel = itens.find(item => Number(item.produto.estoque) > 0) || itens[0];
+                        tamanhoSelect.innerHTML = itens.map(item => {
+                            const label = item.nome || 'Único';
+                            const fora = Number(item.produto.estoque) <= 0;
+                            return `<option value="${escaparHtml(item.produto.id)}" ${String(item.produto.id) === String(disponivel.produto.id) ? 'selected' : ''} ${fora ? 'disabled' : ''}>${escaparHtml(label)}${fora ? ' (Esgotado)' : ''}</option>`;
+                        }).join('');
+                        atualizarProdutoSelecionado(disponivel.produto);
+                    };
+                    corSelect.addEventListener('change', preencherTamanhos);
+                    tamanhoSelect.addEventListener('change', () => {
+                        const produto = todosProdutos.find(p => String(p.id) === String(tamanhoSelect.value));
+                        atualizarProdutoSelecionado(produto);
+                    });
+                }
+                card.querySelector('.product-img-wrapper').addEventListener('click', event =>
+                    abrirGaleriaProduto(event.currentTarget.dataset.productId));
+                card.querySelector('.btn-add-cart').addEventListener('click', event =>
+                    adicionarAoCarrinho(event.currentTarget.dataset.productId));
+            });
             carregarFotosVisiveisVitrine();
         }
 

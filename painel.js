@@ -498,7 +498,7 @@ async function carregarBanco() {
         const [response, mapaCustos] = await Promise.all([
             _supabase
                 .from('outlet_produtos')
-                .select('id,sku,nome,modelo,tamanho,cor,preco,preco_custo,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
+                .select('id,sku,nome,modelo,tamanho,cor,categorias,preco,preco_custo,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
                 .order('id', { ascending: false }),
             carregarMapaCustosOutlet()
         ]);
@@ -514,9 +514,9 @@ async function carregarBanco() {
         atualizarAvisoMedidas();
     } catch (err) {
         console.error('Erro ao carregar produtos do banco:', err);
-        const migracaoPendente = err.code === '42703' && /modelo|tamanho|cor/i.test(err.message || '');
+        const migracaoPendente = err.code === '42703' && /modelo|tamanho|cor|categorias/i.test(err.message || '');
         mostrarMensagem(migracaoPendente
-            ? 'Aplique a migração de variantes no Supabase antes de carregar o estoque.'
+            ? 'Aplique as migrations de variantes e categorias no Supabase antes de carregar o estoque.'
             : 'Não foi possível carregar os produtos do banco de dados. Consulte o console para detalhes.', 'error');
     }
 }
@@ -1351,10 +1351,71 @@ async function adicionarFotosProduto(inputElement) {
 
 function acionarCamera() { document.getElementById('input-camera').click(); }
 
+function renderizarCategoriasProduto(selecionadas = []) {
+    const container = document.getElementById('form-categorias');
+    if (!container) return;
+
+    const valoresSelecionados = new Set(Array.isArray(selecionadas) ? selecionadas : []);
+    container.innerHTML = '';
+
+    const criarNoCategoria = (categoria, caminhoAnterior = []) => {
+        const caminho = [...caminhoAnterior, categoria.nome];
+        const valor = caminho.join(' > ');
+        const wrapper = document.createElement('div');
+        wrapper.className = 'product-category-node';
+
+        const label = document.createElement('label');
+        label.className = 'product-category-option';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'product-category-checkbox';
+        checkbox.value = valor;
+        checkbox.checked = valoresSelecionados.has(valor);
+        const texto = document.createElement('span');
+        texto.textContent = categoria.nome;
+        label.append(checkbox, texto);
+        wrapper.appendChild(label);
+
+        const subcategorias = Array.isArray(categoria.subcategorias) ? categoria.subcategorias : [];
+        if (subcategorias.length) {
+            const filhos = document.createElement('div');
+            filhos.className = 'product-category-children';
+            const prefixo = `${valor} > `.toLocaleLowerCase();
+            const temFilhoSelecionado = [...valoresSelecionados].some(item =>
+                String(item).toLocaleLowerCase().startsWith(prefixo));
+            filhos.hidden = !temFilhoSelecionado;
+
+            const botao = document.createElement('button');
+            botao.type = 'button';
+            botao.className = 'product-category-toggle';
+            botao.setAttribute('aria-expanded', String(temFilhoSelecionado));
+            botao.textContent = temFilhoSelecionado ? 'Ocultar subcategorias' : 'Mostrar subcategorias';
+            botao.addEventListener('click', () => {
+                filhos.hidden = !filhos.hidden;
+                botao.setAttribute('aria-expanded', String(!filhos.hidden));
+                botao.textContent = filhos.hidden ? 'Mostrar subcategorias' : 'Ocultar subcategorias';
+            });
+
+            subcategorias.forEach(subcategoria => filhos.appendChild(criarNoCategoria(subcategoria, caminho)));
+            wrapper.append(botao, filhos);
+        }
+
+        return wrapper;
+    };
+
+    CATALOGO_CATEGORIAS.forEach(categoria => container.appendChild(criarNoCategoria(categoria)));
+}
+
+function obterCategoriasSelecionadas() {
+    return [...document.querySelectorAll('#form-categorias .product-category-checkbox:checked')]
+        .map(checkbox => checkbox.value);
+}
+
 async function abrirModalProduto(id) {
     id = id || null;
     const form = document.getElementById('form-produto');
     form.reset();
+    let categoriasDoProduto = [];
 
     fotosProdutoModal.forEach(f => {
         if (f.url && f.url.startsWith('blob:')) URL.revokeObjectURL(f.url);
@@ -1387,6 +1448,7 @@ async function abrirModalProduto(id) {
             document.getElementById('form-comprimento').value = p.comprimento_cm || '';
             document.getElementById('form-largura').value = p.largura_cm || '';
             document.getElementById('form-altura').value = p.altura_cm || '';
+            categoriasDoProduto = p.categorias;
         }
     } else {
         document.getElementById('modal-title').textContent = 'Novo Produto';
@@ -1397,6 +1459,7 @@ async function abrirModalProduto(id) {
         document.getElementById('form-cor').value = '';
     }
 
+    renderizarCategoriasProduto(categoriasDoProduto);
     renderizarGaleriaModalProduto();
     calcularMargemLucroModal();
     document.getElementById('modal-produto').classList.add('active');
@@ -1439,9 +1502,14 @@ async function salvarProduto(e) {
     const precoVenda = parseFloat(document.getElementById('form-preco').value);
     const precoCusto = parseFloat(document.getElementById('form-preco-custo').value) || 0;
     const estoque = parseInt(document.getElementById('form-estoque').value, 10);
+    const categorias = obterCategoriasSelecionadas();
 
     if (!nome || isNaN(precoVenda) || isNaN(estoque)) {
         mostrarMensagem('Preencha nome, preço de venda e estoque corretamente.', 'warning');
+        return;
+    }
+    if (categorias.length === 0) {
+        mostrarMensagem('Selecione pelo menos uma categoria ou subcategoria para o produto.', 'warning');
         return;
     }
 
@@ -1485,6 +1553,7 @@ async function salvarProduto(e) {
             modelo: nome,
             tamanho: tamanho || null,
             cor: cor || null,
+            categorias,
             sku: document.getElementById('form-sku').value.trim(),
             preco: precoVenda,
             estoque,

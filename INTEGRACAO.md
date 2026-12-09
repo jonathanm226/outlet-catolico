@@ -27,7 +27,11 @@ supabase functions deploy melhor-envio-oauth
 supabase functions deploy create-shipping-label
 ```
 
-As alterações de banco ficam versionadas em `supabase/migrations/`, mas não são executadas pelo GitHub. Para aplicá-las, abra cada arquivo de migration no VS Code, copie seu SQL para o **SQL Editor** do projeto correto no painel Supabase e execute os arquivos em ordem. Confira o resultado antes de seguir para o próximo arquivo. Não execute também `supabase db push`: a execução manual pelo SQL Editor não atualiza automaticamente o histórico de migrations do CLI, que pode continuar indicando esses arquivos como pendentes.
+As alterações de banco ficam versionadas em `supabase/migrations/`, mas não são executadas pelo GitHub. Para aplicá-las, abra cada arquivo de migration no VS Code, copie seu SQL para o **SQL Editor** do projeto correto no painel Supabase e execute os arquivos em ordem. Confira o resultado antes de seguir para o próximo arquivo. A migration `202612090003_product_categories.sql` adiciona as categorias da vitrine e deve ser aplicada depois das migrations anteriores. Não execute também `supabase db push`: a execução manual pelo SQL Editor não atualiza automaticamente o histórico de migrations do CLI, que pode continuar indicando esses arquivos como pendentes.
+
+## Categorias da vitrine
+
+O cadastro permite selecionar mais de uma categoria ou subcategoria para o mesmo produto. Os caminhos ficam gravados na coluna `categorias` de `public.outlet_produtos`, por exemplo `Acessórios Religiosos > Pulseiras > Masculina`. Produtos existentes recebem uma lista vazia na migration e precisam ser editados para aparecer nos filtros por categoria. Para uma pulseira unissex, selecione as opções Masculina e Feminina.
 
 Configure os secrets obrigatórios antes de usar as funções:
 

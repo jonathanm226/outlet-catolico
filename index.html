@@ -6,6 +6,7 @@
     <title>Espaço Outlet Católico</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="categorias.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap');
 
@@ -35,10 +36,15 @@
         .cart-icon-wrapper { position: relative; cursor: pointer; }
         .cart-badge { position: absolute; top: -8px; right: -10px; background: var(--brand-gold); color: #000; font-size: 0.7rem; font-weight: 700; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
 
-        .category-bar { background: #60121D; display: flex; justify-content: center; overflow-x: auto; white-space: nowrap; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
-        .category-bar button { background: none; border: none; color: #FFF; padding: 16px 25px; font-size: 0.9rem; font-weight: 600; cursor: pointer; border-right: 1px solid rgba(255,255,255,0.1); transition: background 0.2s; font-family: 'Montserrat', sans-serif; }
+        .category-navigation { background: #60121D; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .category-bar, .category-subbar { display: flex; overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
+        .category-bar { justify-content: flex-start; }
+        .category-subbar { justify-content: center; background: #4B0E17; }
+        .category-subbar[hidden] { display: none; }
+        .category-bar button, .category-subbar button { flex: 0 0 auto; background: none; border: none; color: #FFF; padding: 14px 18px; font-size: 0.84rem; font-weight: 600; cursor: pointer; border-right: 1px solid rgba(255,255,255,0.1); transition: background 0.2s; font-family: 'Montserrat', sans-serif; }
         .category-bar button:first-child { border-left: 1px solid rgba(255,255,255,0.1); }
-        .category-bar button:hover, .category-bar button.active { background: var(--brand-gold); color: #000; }
+        .category-bar button:hover, .category-bar button.active, .category-subbar button:hover { background: var(--brand-gold); color: #000; }
+        .category-path-label { align-self: center; color: #FFF; padding: 0 14px; font-size: 0.78rem; }
 
         .sub-banner { background: #FFF; text-align: center; padding: 20px 15px; }
         .sub-banner h2 { color: var(--brand-text-brown); font-size: 1.3rem; font-weight: 700; }
@@ -140,14 +146,9 @@
         </div>
     </header>
     
-    <div class="category-bar">
-        <button class="cat-btn active" onclick="filtrarPorCategoria('', this)">Ver todas as categorias</button>
-        <button class="cat-btn" onclick="filtrarPorCategoria('livro', this)">Livros</button>
-        <button class="cat-btn" onclick="filtrarPorCategoria('imagem', this)">Imagens</button>
-        <button class="cat-btn" onclick="filtrarPorCategoria('terço', this)">Terços</button>
-        <button class="cat-btn" onclick="filtrarPorCategoria('infantil', this)">Infantil</button>
-        <button class="cat-btn" onclick="filtrarPorCategoria('santuário', this)">Santuário</button>
-        <button class="cat-btn" style="color: var(--brand-gold);" onclick="filtrarVitrine('estoque')"><i class="fa-solid fa-tag"></i> Apenas em Estoque</button>
+    <div class="category-navigation">
+        <div class="category-bar" id="category-bar" aria-label="Categorias de produtos"></div>
+        <div class="category-subbar" id="category-subbar" aria-label="Subcategorias" hidden></div>
     </div>
 
     <div class="hero" id="hero" aria-roledescription="carrossel" aria-label="Campanhas">
@@ -324,12 +325,119 @@
         let todosProdutos = [];
         let carrinho = [];
         let categoriaAtual = '';
+        let categoriaSelecionadaPath = [];
         let indiceFotoCard = {};
         let galeriaModalFotos = [];
         let galeriaModalIdx = 0;
         let observadorFotosVitrine = null;
         const capasProdutoEmCarregamento = new Map();
         const FOTO_PRODUTO_PLACEHOLDER = 'https://via.placeholder.com/400x400.png?text=Foto+Indisponível';
+
+        function obterNomeCategoria(categoria) {
+            return typeof categoria === 'string' ? categoria : categoria.nome;
+        }
+
+        function encontrarCategoriaPorCaminho(caminho) {
+            let categorias = CATALOGO_CATEGORIAS;
+            let encontrada = null;
+            for (const nome of caminho) {
+                encontrada = categorias.find(categoria => obterNomeCategoria(categoria) === nome);
+                if (!encontrada) return null;
+                categorias = Array.isArray(encontrada.subcategorias) ? encontrada.subcategorias : [];
+            }
+            return encontrada;
+        }
+
+        function criarBotaoCategoria(texto, caminho, classe = 'cat-btn', ativo = false) {
+            const botao = document.createElement('button');
+            botao.type = 'button';
+            botao.className = `${classe}${ativo ? ' active' : ''}`;
+            botao.textContent = texto;
+            botao.addEventListener('click', () => selecionarCategoria(caminho));
+            return botao;
+        }
+
+        function renderizarNavegacaoCategorias() {
+            const barra = document.getElementById('category-bar');
+            if (!barra) return;
+            barra.innerHTML = '';
+            barra.appendChild(criarBotaoCategoria(
+                'Ver todas as categorias',
+                [],
+                'cat-btn',
+                categoriaSelecionadaPath.length === 0
+            ));
+
+            CATALOGO_CATEGORIAS.forEach(categoria => {
+                const nome = obterNomeCategoria(categoria);
+                barra.appendChild(criarBotaoCategoria(
+                    nome,
+                    [nome],
+                    'cat-btn',
+                    categoriaSelecionadaPath[0] === nome
+                ));
+            });
+
+            const estoque = document.createElement('button');
+            estoque.type = 'button';
+            estoque.className = 'cat-btn';
+            estoque.style.color = 'var(--brand-gold)';
+            estoque.innerHTML = '<i class="fa-solid fa-tag"></i> Apenas em Estoque';
+            estoque.addEventListener('click', () => filtrarVitrine('estoque'));
+            barra.appendChild(estoque);
+            renderizarSubcategorias();
+        }
+
+        function renderizarSubcategorias() {
+            const barra = document.getElementById('category-subbar');
+            if (!barra) return;
+            barra.innerHTML = '';
+
+            if (categoriaSelecionadaPath.length === 0) {
+                barra.hidden = true;
+                return;
+            }
+
+            const categoriaAtualSelecionada = encontrarCategoriaPorCaminho(categoriaSelecionadaPath);
+            if (!categoriaAtualSelecionada) {
+                barra.hidden = true;
+                return;
+            }
+
+            const subcategorias = Array.isArray(categoriaAtualSelecionada.subcategorias)
+                ? categoriaAtualSelecionada.subcategorias
+                : [];
+            if (subcategorias.length === 0 && categoriaSelecionadaPath.length === 1) {
+                barra.hidden = true;
+                return;
+            }
+
+            barra.hidden = false;
+            if (categoriaSelecionadaPath.length > 1) {
+                const caminhoAnterior = categoriaSelecionadaPath.slice(0, -1);
+                barra.appendChild(criarBotaoCategoria(
+                    `← ${caminhoAnterior[caminhoAnterior.length - 1]}`,
+                    caminhoAnterior,
+                    'cat-btn'
+                ));
+            }
+
+            subcategorias.forEach(subcategoria => {
+                const nome = obterNomeCategoria(subcategoria);
+                barra.appendChild(criarBotaoCategoria(
+                    nome,
+                    [...categoriaSelecionadaPath, nome],
+                    'cat-btn'
+                ));
+            });
+
+            if (subcategorias.length === 0) {
+                const caminho = document.createElement('span');
+                caminho.className = 'category-path-label';
+                caminho.textContent = categoriaSelecionadaPath.join(' / ');
+                barra.appendChild(caminho);
+            }
+        }
 
         /* ======= PROMOÇÕES: preço vigente ======= */
         function hojeISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
@@ -420,6 +528,7 @@
         }
 
         document.addEventListener("DOMContentLoaded", async () => {
+            renderizarNavegacaoCategorias();
             const paymentResult = new URLSearchParams(window.location.search).get('payment');
             const returnMessage = document.getElementById('payment-return-message');
             const paymentMessages = {
@@ -444,16 +553,16 @@
             try {
                 const { data, error } = await _supabase
                     .from('outlet_produtos')
-                    .select('id,sku,nome,modelo,tamanho,cor,preco,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
+                    .select('id,sku,nome,modelo,tamanho,cor,categorias,preco,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
                     .order('id', { ascending: false });
                 if (error) throw error;
                 todosProdutos = data || [];
                 filtrarVitrine();
             } catch (err) {
                 console.error("Erro ao carregar produtos do banco:", err);
-                const migracaoPendente = err.code === '42703' && /modelo|tamanho|cor/i.test(err.message || '');
+                const migracaoPendente = err.code === '42703' && /modelo|tamanho|cor|categorias/i.test(err.message || '');
                 const mensagem = migracaoPendente
-                    ? 'Aplique a migração de variantes no Supabase antes de carregar o catálogo.'
+                    ? 'Aplique as migrations de variantes e categorias no Supabase antes de carregar o catálogo.'
                     : 'Não foi possível carregar os produtos do banco de dados. Atualize a página ou verifique a conexão.';
                 document.getElementById('resultado-count').textContent = migracaoPendente
                     ? 'Atualização do banco necessária.'
@@ -463,10 +572,10 @@
             }
         }
 
-        function filtrarPorCategoria(cat, btn) {
-            document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
-            if(btn) btn.classList.add('active');
-            categoriaAtual = cat.toLowerCase();
+        function selecionarCategoria(caminho) {
+            categoriaSelecionadaPath = caminho;
+            categoriaAtual = caminho.join(' > ').toLocaleLowerCase();
+            renderizarNavegacaoCategorias();
             navegar('inicio');
             filtrarVitrine();
         }
@@ -478,8 +587,12 @@
             
             let filtrados = todosProdutos.filter(p => [p.nome, p.modelo, p.tamanho, p.cor, p.sku]
                 .some(valor => (valor || '').toLowerCase().includes(termo)));
-            if(categoriaAtual !== '') filtrados = filtrados.filter(p =>
-                (p.modelo || p.nome || '').toLowerCase().includes(categoriaAtual));
+            if (categoriaAtual !== '') filtrados = filtrados.filter(p =>
+                Array.isArray(p.categorias) && p.categorias.some(categoria => {
+                    if (typeof categoria !== 'string') return false;
+                    const caminho = categoria.toLocaleLowerCase();
+                    return caminho === categoriaAtual || caminho.startsWith(`${categoriaAtual} > `);
+                }));
 
             if (ordem === 'estoque') filtrados = filtrados.filter(p => (p.estoque || 0) > 0);
 

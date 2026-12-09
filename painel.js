@@ -1,1027 +1,2253 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Espaço Outlet Católico</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap');
+const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
+const SUPABASE_KEY = "sb_publishable_-30z4xAhwJPYmy1bfSEjCw_loKUe8uL";
+const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-        :root {
-            --brand-burgundy: #7C1826;
-            --brand-gold: #C09A53;
-            --brand-text-dark: #333333;
-            --brand-text-brown: #8C6A3E;
-            --bg-light: #F8F9FA;
-            --card-bg: #FFFFFF;
-            --border-color: #E9ECEF;
-            --danger-red: #DC3545;
-            --success-green: #198754;
-        }
+let todosProdutos = [];
+let todasVendas = [];
+let todasConsignacoes = [];
+let todosCustos = [];
+let filtroTipoCustoAtual = 'todos';
+let listaCaixa = [];
+let totalCaixa = 0;
+let pedidosOnline = [];
+let sessaoAdmin = null;
 
-        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Montserrat', sans-serif; }
-        body { background-color: var(--bg-light); color: var(--brand-text-dark); display: flex; flex-direction: column; min-height: 100vh; }
+let chartPagamentoInstance = null;
+let chartStatusInstance = null;
+let chartEstoqueBaixoInstance = null;
+let chartResumoEstoqueInstance = null;
+let chartCustosAnoInstance = null;
 
-        header { background: var(--brand-burgundy); color: #FFF; padding: 15px 40px 0 40px; }
-        .header-top { display: flex; justify-content: space-between; align-items: center; padding-bottom: 15px; }
-        .header-icons { font-size: 1.3rem; color: var(--brand-gold); cursor: pointer; display: flex; gap: 20px; align-items: center; }
-        
-        .logo-container { text-align: center; color: var(--brand-gold); cursor: pointer; }
-        .logo-container i { font-size: 2rem; margin-bottom: 5px; }
-        .logo-container h1 { font-size: 1.2rem; font-weight: 700; letter-spacing: 2px; line-height: 1.2; text-transform: uppercase; }
-        
-        .cart-icon-wrapper { position: relative; cursor: pointer; }
-        .cart-badge { position: absolute; top: -8px; right: -10px; background: var(--brand-gold); color: #000; font-size: 0.7rem; font-weight: 700; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+let produtosEsgotados = [];
+let produtosEstoqueBaixo = [];
+let produtosEstoqueNormal = [];
+let alertaVencimentoJaAvisado = false;
+const DIAS_ALERTA_VENCIMENTO = 5;
 
-        .category-bar { background: #60121D; display: flex; justify-content: center; overflow-x: auto; white-space: nowrap; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
-        .category-bar button { background: none; border: none; color: #FFF; padding: 16px 25px; font-size: 0.9rem; font-weight: 600; cursor: pointer; border-right: 1px solid rgba(255,255,255,0.1); transition: background 0.2s; font-family: 'Montserrat', sans-serif; }
-        .category-bar button:first-child { border-left: 1px solid rgba(255,255,255,0.1); }
-        .category-bar button:hover, .category-bar button.active { background: var(--brand-gold); color: #000; }
+let fotosProdutoModal = [];
+let salvandoProdutoEmAndamento = false;
+const MAX_FOTOS_PRODUTO = 8;
+let observadorFotosEstoque = null;
+const capasEstoqueEmCarregamento = new Map();
+const FOTO_PRODUTO_PLACEHOLDER = 'https://via.placeholder.com/45';
 
-        .sub-banner { background: #FFF; text-align: center; padding: 20px 15px; }
-        .sub-banner h2 { color: var(--brand-text-brown); font-size: 1.3rem; font-weight: 700; }
+/* ======= PROMOÇÕES: preço vigente (volta ao original sozinho após a data final) ======= */
+function hojeISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+function emPromocao(p) { return p.preco_promocional != null && Number(p.preco_promocional) > 0 && !!p.promocao_fim && p.promocao_fim >= hojeISO(); }
+function precoVigente(p) { return emPromocao(p) ? Number(p.preco_promocional) : Number(p.preco || 0); }
+function formatarDataBR(iso) { return iso ? iso.split('-').reverse().join('/') : '-'; }
 
-        .marketing-section { background: linear-gradient(135deg, var(--brand-burgundy) 0%, #4a0e16 100%); color: #FFF; padding: 40px 20px; text-align: center; margin: 20px auto; max-width: 1200px; border-radius: 12px; box-shadow: 0 8px 20px rgba(0,0,0,0.1); }
-        .marketing-section h3 { font-size: 1.8rem; color: var(--brand-gold); margin-bottom: 15px; }
-        .marketing-section p { font-size: 1.1rem; line-height: 1.6; max-width: 800px; margin: 0 auto; color: #EEE; }
-
-        .container { max-width: 1200px; margin: 20px auto; padding: 0 15px; flex: 1; width: 100%; }
-        .view-section { display: none; animation: fadeIn 0.3s ease; }
-        .view-section.active { display: block; }
-        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-
-        .store-filters { display: flex; gap: 15px; margin-bottom: 20px; background: #FFF; padding: 15px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.03); border: 1px solid var(--border-color); flex-wrap: wrap; }
-        .filter-input { flex: 1; min-width: 250px; padding: 10px 15px; border: 1px solid #CCC; border-radius: 8px; font-size: 0.95rem; outline: none; }
-        .filter-select { padding: 10px 15px; border: 1px solid #CCC; border-radius: 8px; font-size: 0.95rem; outline: none; background: #FFF; cursor: pointer; }
-
-        .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; margin-top: 15px; }
-        .product-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; display: flex; flex-direction: column; position: relative; box-shadow: 0 2px 8px rgba(0,0,0,0.04); transition: transform 0.2s; overflow: hidden; }
-        .product-card:hover { transform: translateY(-5px); box-shadow: 0 8px 15px rgba(0,0,0,0.08); }
-        
-        /* Galeria no card do produto */
-        .product-img-wrapper { position: relative; width: 100%; height: 220px; background: #F1F3F5; border-bottom: 1px solid #EEE; overflow: hidden; cursor: zoom-in; }
-        .product-img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity 0.2s; }
-        .card-gallery-nav { position: absolute; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.45); color: #FFF; border: none; width: 28px; height: 28px; border-radius: 50%; font-size: 0.75rem; cursor: pointer; z-index: 3; display: flex; align-items: center; justify-content: center; transition: 0.2s; }
-        .card-gallery-nav:hover { background: var(--brand-burgundy); }
-        .card-gallery-prev { left: 8px; }
-        .card-gallery-next { right: 8px; }
-        .card-gallery-dots { position: absolute; bottom: 8px; left: 0; right: 0; display: flex; justify-content: center; gap: 5px; z-index: 3; }
-        .card-gallery-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.6); border: 1px solid rgba(0,0,0,0.25); }
-        .card-gallery-dot.active { background: var(--brand-gold); transform: scale(1.2); }
-
-        .product-info { padding: 15px; display: flex; flex-direction: column; flex-grow: 1; justify-content: space-between; }
-        .variant-selectors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
-        .variant-selectors label { display: block; color: #666; font-size: 0.72rem; font-weight: 700; margin-bottom: 4px; }
-        .variant-selectors select { width: 100%; padding: 8px; border: 1px solid #CCC; border-radius: 6px; background: #FFF; font-size: 0.82rem; }
-        .badge-out { position: absolute; top: 10px; right: 10px; background: var(--danger-red); color: #FFF; font-size: 0.7rem; font-weight: 700; padding: 4px 8px; border-radius: 4px; z-index: 4; }
-        .badge-promo { position: absolute; top: 10px; left: 10px; background: var(--brand-gold); color: #000; font-size: 0.7rem; font-weight: 700; padding: 4px 8px; border-radius: 4px; z-index: 4; }
-        
-        .btn-add-cart { background: var(--brand-burgundy); color: #FFF; border: none; width: 100%; padding: 12px; border-radius: 8px; font-weight: 700; cursor: pointer; margin-top: 15px; display: flex; align-items: center; justify-content: center; gap: 8px; transition: 0.2s; }
-        .btn-add-cart:hover { background: #60121D; }
-
-        /* Modal de Galeria Ampliada */
-        .lightbox-img { width: 100%; max-height: 420px; object-fit: contain; background: #F8F9FA; border-radius: 8px; border: 1px solid #EEE; }
-        .lightbox-thumbs { display: flex; gap: 8px; overflow-x: auto; margin-top: 10px; padding-bottom: 4px; justify-content: center; }
-        .lightbox-thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 2px solid transparent; cursor: pointer; opacity: 0.7; }
-        .lightbox-thumb.active { border-color: var(--brand-burgundy); opacity: 1; }
-
-        /* Modal do Carrinho / Conferência */
-        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 2000; align-items: center; justify-content: center; padding: 15px; }
-        .modal-overlay.active { display: flex; }
-        .modal-content { background: #FFF; padding: 25px; border-radius: 12px; width: 100%; max-width: 600px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); max-height: 90vh; overflow-y: auto; }
-        
-        .cart-item-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #EEE; font-size: 0.9rem; }
-        .checkout-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-        .checkout-grid .full-width { grid-column: 1 / -1; }
-        .checkout-field label { display: block; font-size: 0.8rem; font-weight: 700; margin-bottom: 4px; color: #555; }
-        .checkout-field input, .checkout-field select { width: 100%; padding: 10px; border: 1px solid #CCC; border-radius: 6px; font-size: 0.9rem; }
-        .shipping-rate { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-top: 8px; cursor: pointer; }
-        .shipping-rate:has(input:checked) { border-color: var(--brand-burgundy); background: #fff8f8; }
-        @media (max-width: 520px) { .checkout-grid { grid-template-columns: 1fr; } .checkout-grid .full-width { grid-column: auto; } }
-        
-        .contato-box { background: #FFF; padding: 40px; border-radius: 12px; text-align: center; border: 1px solid var(--border-color); }
-        .contato-box h3 { color: var(--brand-burgundy); font-size: 1.8rem; margin-bottom: 15px; }
-        .contato-box p { font-size: 1.1rem; color: #555; margin-bottom: 10px; }
-
-        /* Banner de campanha */
-        .hero { position: relative; max-width: 1200px; width: calc(100% - 30px); margin: 20px auto 0; border-radius: 12px; overflow: hidden; aspect-ratio: 1832 / 858; background: #4a0e16; box-shadow: 0 8px 20px rgba(0,0,0,0.1); }
-        .hero-slide { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity 0.8s ease, visibility 0.8s; cursor: pointer; }
-        .hero-slide.active { opacity: 1; visibility: visible; }
-        .hero-slide img { width: 100%; height: 100%; object-fit: cover; display: block; }
-        .hero-nav { position: absolute; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.35); color: #FFF; border: none; width: 40px; height: 40px; border-radius: 50%; font-size: 1.1rem; cursor: pointer; z-index: 3; }
-        .hero-nav:hover, .hero-nav:focus-visible { background: rgba(124,24,38,0.9); outline: 2px solid var(--brand-gold); }
-        .hero-prev { left: 12px; } .hero-next { right: 12px; }
-        .hero-dots { position: absolute; bottom: 10px; left: 0; right: 0; display: flex; justify-content: center; gap: 8px; z-index: 3; }
-        .hero-dots button { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--brand-gold); background: transparent; cursor: pointer; padding: 0; }
-        .hero-dots button.active { background: var(--brand-gold); }
-        @media (max-width: 600px) { .hero-nav { width: 32px; height: 32px; } }
-
-        footer { background: #1A1A1A; color: #FFF; text-align: center; padding: 20px; font-size: 0.85rem; margin-top: 40px; }
-        footer span { color: var(--brand-gold); font-weight: bold; }
-    </style>
-</head>
-<body>
-
-    <header>
-        <div class="header-top">
-            <div class="header-icons" onclick="rolarParaVitrine()"><i class="fa-solid fa-magnifying-glass"></i></div>
-            <div class="logo-container" onclick="navegar('inicio')">
-                <i class="fa-solid fa-rose"></i>
-                <h1>Espaço<br>Outlet Católico</h1>
-            </div>
-            <div class="header-icons">
-                <div class="cart-icon-wrapper" onclick="abrirCarrinho()">
-                    <i class="fa-solid fa-bag-shopping" style="font-size: 1.5rem; color: var(--brand-gold);"></i>
-                    <span id="cart-counter" class="cart-badge">0</span>
-                </div>
-            </div>
-        </div>
-    </header>
+document.addEventListener("DOMContentLoaded", function() {
+    const dataAtual = new Date().toISOString().slice(0, 7);
+    const filtroMes = document.getElementById('filtro-mes-custos');
+    const inputMesCusto = document.getElementById('custo-mes');
+    if(filtroMes) filtroMes.value = dataAtual;
+    if(inputMesCusto) inputMesCusto.value = dataAtual;
     
-    <div class="category-bar">
-        <button class="cat-btn active" onclick="filtrarPorCategoria('', this)">Ver todas as categorias</button>
-        <button class="cat-btn" onclick="filtrarPorCategoria('livro', this)">Livros</button>
-        <button class="cat-btn" onclick="filtrarPorCategoria('imagem', this)">Imagens</button>
-        <button class="cat-btn" onclick="filtrarPorCategoria('terço', this)">Terços</button>
-        <button class="cat-btn" onclick="filtrarPorCategoria('infantil', this)">Infantil</button>
-        <button class="cat-btn" onclick="filtrarPorCategoria('santuário', this)">Santuário</button>
-        <button class="cat-btn" style="color: var(--brand-gold);" onclick="filtrarVitrine('estoque')"><i class="fa-solid fa-tag"></i> Apenas em Estoque</button>
-    </div>
+    document.getElementById('consig-data-retirada').value = new Date().toISOString().split('T')[0];
 
-    <div class="hero" id="hero" aria-roledescription="carrossel" aria-label="Campanhas">
-        <div class="hero-slide active" onclick="rolarParaVitrine()"><img src="imagem1.webp" alt="Espaço Outlet Católico: o verdadeiro Natal é o nascimento do Amor. Presentes especiais para celebrar a fé, a família e o verdadeiro sentido do Natal." width="1832" height="858"></div>
-        <div class="hero-slide" onclick="rolarParaVitrine()"><img src="imagem2.webp" alt="Neste Natal, presenteie com fé! Presépios, imagens e presentes que levam o amor de Deus para cada lar." width="1832" height="858" loading="lazy"></div>
-        <button class="hero-nav hero-prev" onclick="moverBanner(-1)" aria-label="Banner anterior"><i class="fa-solid fa-chevron-left"></i></button>
-        <button class="hero-nav hero-next" onclick="moverBanner(1)" aria-label="Próximo banner"><i class="fa-solid fa-chevron-right"></i></button>
-        <div class="hero-dots" id="hero-dots"></div>
-    </div>
+    carregarBanco();
+    carregarVendas();
+    carregarConsignacoes();
+    carregarCustosDespesas();
+    inicializarAcessoAdmin();
+});
 
-    <div class="sub-banner">
-        <h2>Mais que artigos religiosos, sementes de evangelização!</h2>
-    </div>
+function mostrarMensagem(texto, tipo = 'success') {
+    const container = document.getElementById('toast-container');
+    let icon = '<i class="fa-solid fa-circle-check" style="color:var(--success-green); font-size:1.2rem;"></i>';
+    if(tipo === 'error') icon = '<i class="fa-solid fa-circle-xmark" style="color:var(--danger-red); font-size:1.2rem;"></i>';
+    if(tipo === 'warning') icon = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--warning-yellow); font-size:1.2rem;"></i>';
 
-    <div class="container">
-        <div id="payment-return-message" role="status" style="display:none; margin-bottom:15px; padding:14px; background:#FFF3CD; color:#664D03; border:1px solid #FFECB5; border-radius:8px;"></div>
-        <section id="sec-inicio" class="view-section active">
-            <div class="marketing-section">
-                <h3>Artigos que inspiram a Fé</h3>
-                <p>Encontre os melhores produtos católicos para vivenciar e propagar a sua fé diariamente. Peças selecionadas com carinho para abençoar o seu lar, presentear quem você ama e fortalecer a sua caminhada espiritual.</p>
-            </div>
+    const toast = document.createElement('div');
+    toast.className = `toast ${tipo}`;
+    toast.innerHTML = `${icon} <span style="flex:1;">${texto}</span>`;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 3500);
+}
 
-            <div class="store-filters">
-                <input type="text" id="filtro-nome-loja" class="filter-input" placeholder="🔍 Pesquisar produtos..." onkeyup="filtrarVitrine()">
-                <select id="filtro-ordem-loja" class="filter-select" onchange="filtrarVitrine()">
-                    <option value="relevancia">Ordem de Relevância</option>
-                    <option value="menor-preco">Menor Preço</option>
-                    <option value="maior-preco">Maior Preço</option>
-                    <option value="estoque">Apenas em Estoque</option>
-                </select>
-            </div>
-            
-            <div id="resultado-count" style="margin-bottom: 10px; font-size: 0.9rem; color: #666;">Carregando produtos...</div>
-            <div id="product-grid" class="product-grid"></div>
-        </section>
+async function inicializarAcessoAdmin() {
+    const params = new URLSearchParams(window.location.search);
+    if(params.get('melhor_envio') === 'connected') {
+        mostrarMensagem('Conta Melhor Envio conectada com sucesso.');
+        params.delete('melhor_envio');
+        const query = params.toString();
+        history.replaceState(null, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
+    } else if(params.get('melhor_envio') === 'error') {
+        mostrarMensagem('Não foi possível conectar o Melhor Envio. Tente novamente e confira o aplicativo OAuth.', 'error');
+        params.delete('melhor_envio');
+        const query = params.toString();
+        history.replaceState(null, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
+    }
 
-        <section id="sec-contato" class="view-section">
-            <div class="contato-box">
-                <i class="fa-brands fa-whatsapp" style="font-size: 4rem; color: #25D366; margin-bottom: 20px;"></i>
-                <h3>Fale Conosco</h3>
-                <p><strong>Telefone / WhatsApp:</strong> (31) 97247-8571</p>
-                <p><strong>Endereço:</strong> Av. Coletora Artur Trindade, 1830 - Alterosas, Betim/MG</p>
-            </div>
-        </section>
-    </div>
-
-    <!-- MODAL DE GALERIA DO PRODUTO -->
-    <div class="modal-overlay" id="modal-galeria-produto" onclick="if(event.target === this) fecharGaleriaProduto()">
-        <div class="modal-content" style="max-width: 560px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #EEE; padding-bottom:10px; margin-bottom:12px;">
-                <h3 id="galeria-produto-titulo" style="color:var(--brand-burgundy); font-size:1.05rem;">Produto</h3>
-                <button type="button" onclick="fecharGaleriaProduto()" style="background:none; border:none; font-size:1.5rem; cursor:pointer; color:#999;">&times;</button>
-            </div>
-            <div style="position:relative;">
-                <img id="galeria-produto-principal" class="lightbox-img" src="" alt="Foto do produto">
-                <button type="button" id="galeria-btn-prev" class="card-gallery-nav card-gallery-prev" style="width:36px; height:36px;" onclick="navegarModalGaleria(-1)"><i class="fa-solid fa-chevron-left"></i></button>
-                <button type="button" id="galeria-btn-next" class="card-gallery-nav card-gallery-next" style="width:36px; height:36px;" onclick="navegarModalGaleria(1)"><i class="fa-solid fa-chevron-right"></i></button>
-            </div>
-            <div id="galeria-produto-thumbs" class="lightbox-thumbs"></div>
-            <div id="galeria-produto-acao" style="margin-top:15px;"></div>
-        </div>
-    </div>
-
-    <!-- MODAL DE CONFERÊNCIA DO CARRINHO -->
-    <div class="modal-overlay" id="modal-carrinho">
-        <div class="modal-content">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #EEE; padding-bottom:10px; margin-bottom:15px;">
-                <h3 style="color:var(--brand-burgundy);"><i class="fa-solid fa-basket-shopping"></i> Conferência do Carrinho</h3>
-                <button onclick="fecharCarrinho()" style="background:none; border:none; font-size:1.4rem; cursor:pointer; color:#999;">&times;</button>
-            </div>
-            
-            <div id="carrinho-itens-lista" style="max-height: 250px; overflow-y:auto; margin-bottom:15px;">
-                <!-- Itens injetados via JS -->
-            </div>
-
-            <div style="display:flex; justify-content:space-between; font-weight:700; font-size:1.2rem; border-top: 2px solid #EEE; padding-top:15px; margin-bottom:20px;">
-                <span>Total do Pedido:</span>
-                <span id="carrinho-total-geral" style="color:var(--brand-burgundy);">R$ 0,00</span>
-            </div>
-
-            <div style="display:flex; gap:10px;">
-                <button onclick="fecharCarrinho()" style="flex:1; background:#EEE; border:none; padding:12px; border-radius:8px; font-weight:600; cursor:pointer;">Continuar Comprando</button>
-                <button onclick="finalizarCompraWhatsApp()" style="flex:1; background:#25D366; color:#FFF; border:none; padding:12px; border-radius:8px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px;">
-                    <i class="fa-brands fa-whatsapp"></i> Finalizar no WhatsApp
-                </button>
-            </div>
-            <button onclick="iniciarCheckoutMercadoPago()" style="width:100%; margin-top:10px; background:#009EE3; color:#FFF; border:none; padding:12px; border-radius:8px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px;">
-                <i class="fa-solid fa-lock"></i> Pagar com Mercado Pago
-            </button>
-        </div>
-    </div>
-
-    <div class="modal-overlay" id="modal-checkout">
-        <div class="modal-content">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #EEE; padding-bottom:10px; margin-bottom:15px;">
-                <h3 style="color:var(--brand-burgundy);"><i class="fa-solid fa-truck-fast"></i> Entrega e pagamento</h3>
-                <button type="button" onclick="fecharCheckout()" style="background:none; border:none; font-size:1.4rem; cursor:pointer; color:#999;" aria-label="Fechar">&times;</button>
-            </div>
-            <form id="form-checkout" onsubmit="finalizarCompraMercadoPago(event)">
-                <div class="checkout-grid">
-                    <div class="checkout-field full-width"><label for="checkout-nome">Nome completo *</label><input id="checkout-nome" autocomplete="name" maxlength="120" required></div>
-                    <div class="checkout-field"><label for="checkout-email">E-mail *</label><input id="checkout-email" type="email" autocomplete="email" maxlength="254" required></div>
-                    <div class="checkout-field"><label for="checkout-telefone">Telefone com DDD *</label><input id="checkout-telefone" type="tel" autocomplete="tel" inputmode="tel" required></div>
-                    <div class="checkout-field full-width"><label for="checkout-cpf">CPF *</label><input id="checkout-cpf" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00" required></div>
-                    <div class="checkout-field"><label for="checkout-cep">CEP *</label><input id="checkout-cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000" oninput="invalidarFreteCheckout()" required></div>
-                    <div class="checkout-field"><label for="checkout-estado">UF *</label><input id="checkout-estado" maxlength="2" autocomplete="address-level1" required></div>
-                    <div class="checkout-field full-width"><label for="checkout-endereco">Rua / Avenida *</label><input id="checkout-endereco" autocomplete="address-line1" maxlength="150" required></div>
-                    <div class="checkout-field"><label for="checkout-numero">Número *</label><input id="checkout-numero" maxlength="20" required></div>
-                    <div class="checkout-field"><label for="checkout-complemento">Complemento</label><input id="checkout-complemento" maxlength="100"></div>
-                    <div class="checkout-field"><label for="checkout-bairro">Bairro *</label><input id="checkout-bairro" autocomplete="address-level3" maxlength="100" required></div>
-                    <div class="checkout-field"><label for="checkout-cidade">Cidade *</label><input id="checkout-cidade" autocomplete="address-level2" maxlength="100" required></div>
-                </div>
-                <div style="margin-top:14px;">
-                    <button type="button" id="checkout-calcular-frete" onclick="calcularFreteCheckout()" style="width:100%; background:#60121D; color:#FFF; border:none; padding:11px; border-radius:7px; font-weight:700; cursor:pointer;">
-                        Calcular opções de frete
-                    </button>
-                    <div id="checkout-opcoes-frete" style="margin-top:8px;" aria-live="polite"></div>
-                </div>
-                <div style="display:flex; justify-content:space-between; border-top:2px solid #EEE; padding-top:14px; margin:15px 0; font-weight:700;">
-                    <span id="checkout-resumo">Subtotal: R$ 0,00</span>
-                    <span id="checkout-total" style="color:var(--brand-burgundy);">Total: R$ 0,00</span>
-                </div>
-                <p style="font-size:0.75rem; color:#666; margin-bottom:12px;">Seus dados de contato e entrega serão usados para processar o pedido e calcular/realizar o envio. O pagamento é processado com segurança pelo Mercado Pago.</p>
-                <div style="display:flex; gap:10px;">
-                    <button type="button" onclick="fecharCheckout()" style="flex:1; background:#EEE; border:none; padding:12px; border-radius:8px; font-weight:600; cursor:pointer;">Voltar</button>
-                    <button type="submit" id="checkout-pagar" style="flex:1; background:#009EE3; color:#FFF; border:none; padding:12px; border-radius:8px; font-weight:700; cursor:pointer;">
-                        Ir para o Mercado Pago
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <footer>
-        &copy; 2026 Espaço Outlet Católico. Todos os direitos reservados.<br>
-        Desenvolvido por <span>Neologic Tech Systems</span>
-    </footer>
-
-    <script>
-        const SUPABASE_URL = "https://doecoosuqibzdsyadsyg.supabase.co";
-        const SUPABASE_KEY = "sb_publishable_-30z4xAhwJPYmy1bfSEjCw_loKUe8uL";
-        const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-
-        /* ======= BANNER DE CAMPANHA ======= */
-        let bannerAtual = 0, bannerTimer = null;
-        function mostrarBanner(i) {
-            const slides = document.querySelectorAll('.hero-slide');
-            bannerAtual = (i + slides.length) % slides.length;
-            slides.forEach((sl, n) => sl.classList.toggle('active', n === bannerAtual));
-            document.querySelectorAll('#hero-dots button').forEach((d, n) => d.classList.toggle('active', n === bannerAtual));
+    _supabase.auth.onAuthStateChange((_event, session) => {
+        sessaoAdmin = session;
+        atualizarControlesAdmin();
+        if(session) {
+            carregarPedidosOnline();
+            if(document.getElementById('aba-integracoes').classList.contains('active')) carregarConfiguracoesIntegracao();
         }
-        function moverBanner(passo) { mostrarBanner(bannerAtual + passo); iniciarBanner(); }
-        function iniciarBanner() {
-            clearInterval(bannerTimer);
-            if(window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-            bannerTimer = setInterval(() => mostrarBanner(bannerAtual + 1), 6000);
+        else {
+            pedidosOnline = [];
+            renderizarPedidosOnline();
         }
-        function rolarParaVitrine() { document.querySelector('.store-filters').scrollIntoView({ behavior: 'smooth' }); }
-        document.addEventListener('DOMContentLoaded', () => {
-            const dots = document.getElementById('hero-dots');
-            document.querySelectorAll('.hero-slide').forEach((_, n) => {
-                const b = document.createElement('button');
-                b.setAttribute('aria-label', 'Ir para o banner ' + (n + 1));
-                b.onclick = () => { mostrarBanner(n); iniciarBanner(); };
-                dots.appendChild(b);
-            });
-            mostrarBanner(0);
-            iniciarBanner();
-            const hero = document.getElementById('hero');
-            hero.addEventListener('mouseenter', () => clearInterval(bannerTimer));
-            hero.addEventListener('mouseleave', iniciarBanner);
+    });
+
+    const { data, error } = await _supabase.auth.getSession();
+    if(error) {
+        document.getElementById('online-orders-message').textContent = 'Erro ao verificar a sessão: ' + error.message;
+        return;
+    }
+    sessaoAdmin = data.session;
+    atualizarControlesAdmin();
+    if(sessaoAdmin) {
+        await carregarPedidosOnline();
+        if(document.getElementById('aba-integracoes').classList.contains('active')) await carregarConfiguracoesIntegracao();
+    }
+}
+
+function atualizarControlesAdmin() {
+    const logIn = document.getElementById('admin-login-form');
+    const controls = document.getElementById('admin-session-controls');
+    logIn.style.display = sessaoAdmin ? 'none' : 'flex';
+    controls.style.display = sessaoAdmin ? 'flex' : 'none';
+    document.getElementById('admin-session-label').textContent = sessaoAdmin
+        ? `Conectado como ${sessaoAdmin.user.email || 'administrador'}`
+        : '';
+    const loginRequired = document.getElementById('integracoes-login-required');
+    const configPanel = document.getElementById('integracoes-config-panel');
+    const loginButton = document.getElementById('integracoes-login-button');
+    if(!sessaoAdmin) {
+        loginRequired.style.display = 'block';
+        configPanel.style.display = 'none';
+        loginButton.style.display = 'inline-block';
+        document.getElementById('integracoes-access-message').textContent = 'Entre com uma conta autorizada para gerenciar as integrações.';
+    }
+}
+
+async function mensagemErroFuncao(data, error) {
+    if(data && data.error) return data.error;
+    if(error && error.context && typeof error.context.clone === 'function') {
+        try {
+            const resposta = await error.context.clone().json();
+            if(resposta && resposta.error) return resposta.error;
+        } catch(parseError) {
+            console.warn('Não foi possível interpretar o erro retornado pela função:', parseError);
+        }
+    }
+    return error && error.message ? error.message : 'Erro inesperado na integração.';
+}
+
+async function entrarPainelAdmin(event) {
+    event.preventDefault();
+    const { data, error } = await _supabase.auth.signInWithPassword({
+        email: document.getElementById('admin-email').value.trim(),
+        password: document.getElementById('admin-password').value
+    });
+    if(error) {
+        mostrarMensagem('Não foi possível entrar: ' + error.message, 'error');
+        return;
+    }
+    sessaoAdmin = data.session;
+    atualizarControlesAdmin();
+    await carregarPedidosOnline();
+    if(document.getElementById('aba-integracoes').classList.contains('active')) await carregarConfiguracoesIntegracao();
+}
+
+async function sairPainelAdmin() {
+    const { error } = await _supabase.auth.signOut();
+    if(error) {
+        mostrarMensagem('Erro ao sair: ' + error.message, 'error');
+        return;
+    }
+    sessaoAdmin = null;
+    pedidosOnline = [];
+    atualizarControlesAdmin();
+    renderizarPedidosOnline();
+}
+
+async function carregarPedidosOnline() {
+    const mensagem = document.getElementById('online-orders-message');
+    const body = document.getElementById('online-orders-body');
+    if(!sessaoAdmin) {
+        mensagem.textContent = 'Entre com uma conta autorizada para consultar pedidos e etiquetas.';
+        return;
+    }
+
+    mensagem.textContent = 'Carregando pedidos online...';
+    const { data, error } = await _supabase
+        .from('outlet_pedidos_online')
+        .select('id,created_at,cliente_nome,cliente_telefone,endereco_entrega,itens,total,frete_escolhido,status,payment_status,shipping_status,label_url')
+        .order('created_at', { ascending: false });
+    if(error) {
+        pedidosOnline = [];
+        body.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#842029; padding:16px;">Não foi possível consultar os pedidos. Verifique a autorização administrativa e a migração do banco.</td></tr>';
+        mensagem.textContent = error.message;
+        return;
+    }
+    pedidosOnline = data || [];
+    mensagem.textContent = pedidosOnline.length
+        ? `${pedidosOnline.length} pedido(s) online.`
+        : 'Nenhum pedido online registrado.';
+    renderizarPedidosOnline();
+}
+
+function exibirStatusIntegracoes(data) {
+    const mercadoPago = data.mercadopago || {};
+    const melhorEnvio = data.melhor_envio || {};
+    const estado = (configurado) => configurado ? 'configurado' : 'não configurado';
+    document.getElementById('integracoes-status').textContent =
+        `Callback OAuth: ${data.callback_url || 'indisponível'}. Após alterar Client ID, Client Secret ou ambiente, conecte novamente a conta Melhor Envio.`;
+    document.getElementById('mercadopago-config-status').textContent =
+        `Access Token: ${estado(mercadoPago.access_token_configured)} · Segredo do Webhook: ${estado(mercadoPago.webhook_secret_configured)}. Os valores nunca são exibidos.`;
+    document.getElementById('melhor-envio-config-status').textContent =
+        `Client ID: ${estado(melhorEnvio.client_id_configured)} · Client Secret: ${estado(melhorEnvio.client_secret_configured)} · Conta OAuth: ${melhorEnvio.connected ? 'conectada' : 'não conectada'}.`;
+
+    document.getElementById('mp-environment').value = mercadoPago.environment || '';
+    document.getElementById('mp-site-url').value = mercadoPago.site_url || '';
+    document.getElementById('me-environment').value = melhorEnvio.environment || '';
+    document.getElementById('me-origin-postal-code').value = melhorEnvio.origin_postal_code || '';
+    document.getElementById('me-support-email').value = melhorEnvio.support_email || '';
+    document.getElementById('me-callback-url').value = data.callback_url || '';
+
+    const sender = melhorEnvio.sender || {};
+    const senderFields = {
+        'me-sender-name': 'name',
+        'me-sender-email': 'email',
+        'me-sender-phone': 'phone',
+        'me-sender-document': 'document',
+        'me-sender-company-document': 'company_document',
+        'me-sender-state-register': 'state_register',
+        'me-sender-address': 'address',
+        'me-sender-number': 'number',
+        'me-sender-complement': 'complement',
+        'me-sender-district': 'district',
+        'me-sender-city': 'city',
+        'me-sender-postal-code': 'postal_code',
+        'me-sender-state': 'state_abbr'
+    };
+    Object.keys(senderFields).forEach(id => {
+        document.getElementById(id).value = sender[senderFields[id]] || '';
+    });
+}
+
+async function carregarConfiguracoesIntegracao() {
+    const loginRequired = document.getElementById('integracoes-login-required');
+    const configPanel = document.getElementById('integracoes-config-panel');
+    const loginButton = document.getElementById('integracoes-login-button');
+    if(!sessaoAdmin) {
+        loginRequired.style.display = 'block';
+        configPanel.style.display = 'none';
+        return;
+    }
+
+    loginRequired.style.display = 'block';
+    configPanel.style.display = 'none';
+    loginButton.style.display = 'none';
+    document.getElementById('integracoes-access-message').textContent = 'Verificando autorização administrativa...';
+    const { data, error } = await _supabase.functions.invoke('manage-integrations', {
+        body: { action: 'status' }
+    });
+    if(error || !data || data.error) {
+        const message = error
+            ? await mensagemErroFuncao(data, error)
+            : (data && data.error ? data.error : 'Não foi possível carregar as configurações.');
+        document.getElementById('integracoes-access-message').textContent = message;
+        loginButton.style.display = 'none';
+        return;
+    }
+    exibirStatusIntegracoes(data);
+    loginRequired.style.display = 'none';
+    configPanel.style.display = 'block';
+}
+
+async function salvarConfiguracaoIntegracao(event, provider) {
+    event.preventDefault();
+    if(!sessaoAdmin) {
+        mostrarMensagem('Entre com uma conta administrativa para salvar as integrações.', 'error');
+        return;
+    }
+
+    const form = event.currentTarget;
+    const button = form.querySelector('button[type="submit"]');
+    const values = provider === 'mercadopago'
+        ? {
+            access_token: document.getElementById('mp-access-token').value,
+            webhook_secret: document.getElementById('mp-webhook-secret').value,
+            environment: document.getElementById('mp-environment').value,
+            site_url: document.getElementById('mp-site-url').value
+        }
+        : {
+            client_id: document.getElementById('me-client-id').value,
+            client_secret: document.getElementById('me-client-secret').value,
+            environment: document.getElementById('me-environment').value,
+            origin_postal_code: document.getElementById('me-origin-postal-code').value,
+            support_email: document.getElementById('me-support-email').value,
+            sender: {
+                name: document.getElementById('me-sender-name').value,
+                email: document.getElementById('me-sender-email').value,
+                phone: document.getElementById('me-sender-phone').value,
+                document: document.getElementById('me-sender-document').value,
+                company_document: document.getElementById('me-sender-company-document').value,
+                state_register: document.getElementById('me-sender-state-register').value,
+                address: document.getElementById('me-sender-address').value,
+                number: document.getElementById('me-sender-number').value,
+                complement: document.getElementById('me-sender-complement').value,
+                district: document.getElementById('me-sender-district').value,
+                city: document.getElementById('me-sender-city').value,
+                postal_code: document.getElementById('me-sender-postal-code').value,
+                state_abbr: document.getElementById('me-sender-state').value
+            }
+        };
+
+    button.disabled = true;
+    button.textContent = 'Salvando...';
+    const { data, error } = await _supabase.functions.invoke('manage-integrations', {
+        body: { action: 'save', provider, values }
+    });
+    if(error || !data || data.error) {
+        mostrarMensagem(error ? await mensagemErroFuncao(data, error) : (data && data.error ? data.error : 'Não foi possível salvar as configurações.'), 'error');
+        button.disabled = false;
+        button.textContent = provider === 'mercadopago' ? 'Salvar Mercado Pago' : 'Salvar Melhor Envio';
+        return;
+    }
+
+    document.getElementById('mp-access-token').value = '';
+    document.getElementById('mp-webhook-secret').value = '';
+    document.getElementById('me-client-id').value = '';
+    document.getElementById('me-client-secret').value = '';
+    exibirStatusIntegracoes(data);
+    mostrarMensagem('Configurações salvas com segurança.');
+    button.disabled = false;
+    button.textContent = provider === 'mercadopago' ? 'Salvar Mercado Pago' : 'Salvar Melhor Envio';
+}
+
+function renderizarPedidosOnline() {
+    const body = document.getElementById('online-orders-body');
+    if(!body) return;
+    if(!sessaoAdmin) {
+        body.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#888; padding:16px;">Aguardando acesso administrativo.</td></tr>';
+        return;
+    }
+    if(pedidosOnline.length === 0) {
+        body.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#888; padding:16px;">Nenhum pedido online registrado.</td></tr>';
+        return;
+    }
+
+    body.replaceChildren();
+    pedidosOnline.forEach(pedido => {
+        const row = document.createElement('tr');
+        const date = pedido.created_at ? new Date(pedido.created_at).toLocaleString('pt-BR') : '-';
+        const items = Array.isArray(pedido.itens) ? pedido.itens : [];
+        const address = pedido.endereco_entrega || {};
+        const addressText = [
+            address.address,
+            address.number,
+            address.district,
+            address.city,
+            address.state_abbr,
+            address.postal_code
+        ].filter(Boolean).join(', ');
+        const shipping = pedido.frete_escolhido || {};
+        const status = String(pedido.status || 'pending_payment');
+        const shippingStatus = String(pedido.shipping_status || 'not_started');
+        const statusLabels = {
+            pending_payment: `Aguardando pagamento (${pedido.payment_status || 'pendente'})`,
+            paid: 'Pago',
+            paid_inventory_conflict: 'Pago — revisar estoque',
+            payment_rejected: 'Pagamento recusado',
+            payment_cancelled: 'Pagamento cancelado',
+            payment_refunded: 'Pagamento estornado/contestado',
+            checkout_error: 'Erro ao iniciar pagamento'
+        };
+        const shippingLabels = {
+            not_started: 'Etiqueta não criada',
+            creating_cart: 'Criando frete; verificar Melhor Envio',
+            in_cart: 'Frete no carrinho Melhor Envio',
+            checkout_pending: 'Compra do frete sem confirmação; verificar Melhor Envio',
+            purchased: 'Frete pago; etiqueta pendente',
+            generating_label: 'Gerando etiqueta; verificar Melhor Envio',
+            generated: 'Etiqueta gerada',
+            printing_label: 'Impressão sem confirmação; verificar Melhor Envio'
+        };
+        const appendCell = (text) => {
+            const cell = document.createElement('td');
+            cell.textContent = text;
+            row.appendChild(cell);
+            return cell;
+        };
+
+        const dateCell = appendCell(`${date}\n${pedido.id}`);
+        dateCell.style.whiteSpace = 'pre-line';
+        const customerCell = appendCell(`${pedido.cliente_nome || 'Cliente'} · ${pedido.cliente_telefone || ''}\n${addressText}`);
+        customerCell.style.whiteSpace = 'pre-line';
+        appendCell(items.map(item => `${item.quantity || 1}x ${item.nome || 'Produto'}`).join('; '));
+        appendCell(formatarValor(Number(pedido.total || 0)));
+        appendCell(`${statusLabels[status] || status} · Mercado Pago`);
+        appendCell(`${shipping.company_name || shipping.company || 'Frete'} — ${shippingLabels[shippingStatus] || shippingStatus}`);
+
+        const actionCell = document.createElement('td');
+        if(pedido.label_url) {
+            const link = document.createElement('a');
+            link.href = pedido.label_url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'Abrir etiqueta';
+            actionCell.appendChild(link);
+        } else if(status === 'paid' && !['paid_inventory_conflict'].includes(status)) {
+            const invoice = document.createElement('input');
+            invoice.type = 'text';
+            invoice.inputMode = 'numeric';
+            invoice.maxLength = 44;
+            invoice.placeholder = 'Chave NF-e (44 dígitos)';
+            invoice.setAttribute('aria-label', `Chave NF-e do pedido ${pedido.id}`);
+            invoice.style.cssText = 'width:190px; padding:7px; border:1px solid #CCC; border-radius:5px; margin-right:5px;';
+            actionCell.appendChild(invoice);
+
+            const button = document.createElement('button');
+            button.className = 'btn-primary';
+            button.type = 'button';
+            button.textContent = shippingStatus === 'not_started' ? 'Comprar e gerar etiqueta' : 'Continuar etiqueta';
+            button.addEventListener('click', () => gerarEtiquetaPedido(pedido.id, invoice.value, button));
+            actionCell.appendChild(button);
+        } else {
+            actionCell.textContent = 'Disponível após pagamento';
+        }
+        row.appendChild(actionCell);
+        body.appendChild(row);
+    });
+}
+
+function formatarValor(valor) {
+    return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valor);
+}
+
+async function conectarMelhorEnvio() {
+    const { data, error } = await _supabase.functions.invoke('melhor-envio-oauth', {
+        body: { action: 'authorize' }
+    });
+    if(error || !data || !data.authorize_url) {
+        mostrarMensagem(error ? await mensagemErroFuncao(data, error) : 'Não foi possível iniciar a conexão do Melhor Envio.', 'error');
+        return;
+    }
+    window.location.assign(data.authorize_url);
+}
+
+async function gerarEtiquetaPedido(orderId, invoiceKey, button) {
+    const pedido = pedidosOnline.find(item => String(item.id) === String(orderId));
+    if(!pedido) return;
+    const mensagem = pedido.shipping_status === 'not_started'
+        ? 'O Melhor Envio usará saldo da carteira para comprar este frete e gerar a etiqueta. Deseja continuar?'
+        : 'Deseja continuar o fluxo da etiqueta pendente?';
+    if(!window.confirm(mensagem)) return;
+
+    button.disabled = true;
+    button.textContent = 'Processando...';
+    const { data, error } = await _supabase.functions.invoke('create-shipping-label', {
+        body: { order_id: orderId, invoice_key: invoiceKey }
+    });
+    if(error || !data || data.error) {
+        mostrarMensagem(error ? await mensagemErroFuncao(data, error) : (data && data.error ? data.error : 'Falha ao criar a etiqueta.'), 'error');
+        button.disabled = false;
+        button.textContent = pedido.shipping_status === 'not_started' ? 'Comprar e gerar etiqueta' : 'Continuar etiqueta';
+        await carregarPedidosOnline();
+        return;
+    }
+    mostrarMensagem('Etiqueta gerada com sucesso.');
+    await carregarPedidosOnline();
+}
+
+function trocarAba(aba, btn) {
+    document.querySelectorAll('.tab-section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.sidebar li').forEach(l => l.classList.remove('active'));
+    document.getElementById('aba-' + aba).classList.add('active');
+    if(btn) btn.classList.add('active');
+
+    if(aba === 'vendas') setTimeout(renderizarGraficosVendas, 100);
+    else if(aba === 'integracoes') carregarConfiguracoesIntegracao();
+    else if(aba === 'estoque') setTimeout(renderizarGraficosEstoque, 100);
+    else if(aba === 'consignados') carregarConsignacoes();
+    else if(aba === 'fornecedores') setTimeout(renderizarGraficoCustosAno, 100);
+    else if(aba === 'promocoes') renderizarPromocoes();
+}
+
+async function carregarMapaCustosOutlet() {
+    try {
+        const { data, error } = await _supabase
+            .from('outlet_produtos_custos')
+            .select('produto_id, preco_custo, atualizado_em')
+            .order('atualizado_em', { ascending: false });
+        const mapa = {};
+        if (!error && data) {
+            for (const row of data) {
+                const key = String(row.produto_id);
+                if (mapa[key] === undefined) {
+                    mapa[key] = Number(row.preco_custo) || 0;
+                }
+            }
+        }
+        return mapa;
+    } catch (err) {
+        console.warn('Tabela outlet_produtos_custos ainda não disponível:', err);
+        return {};
+    }
+}
+
+async function carregarBanco() {
+    try {
+        const [response, mapaCustos] = await Promise.all([
+            _supabase
+                .from('outlet_produtos')
+                .select('id,sku,nome,modelo,tamanho,cor,preco,preco_custo,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
+                .order('id', { ascending: false }),
+            carregarMapaCustosOutlet()
+        ]);
+        if (response.error) throw response.error;
+        todosProdutos = (response.data || []).map(p => ({
+            ...p,
+            preco_custo: mapaCustos[String(p.id)] !== undefined ? mapaCustos[String(p.id)] : (Number(p.preco_custo) || 0)
+        }));
+        filtrarEstoque();
+        renderizarPDV(todosProdutos);
+        renderizarGraficosEstoque();
+        renderizarPromocoes();
+        atualizarAvisoMedidas();
+    } catch (err) {
+        console.error('Erro ao carregar produtos do banco:', err);
+        const migracaoPendente = err.code === '42703' && /modelo|tamanho|cor/i.test(err.message || '');
+        mostrarMensagem(migracaoPendente
+            ? 'Aplique a migração de variantes no Supabase antes de carregar o estoque.'
+            : 'Não foi possível carregar os produtos do banco de dados. Consulte o console para detalhes.', 'error');
+    }
+}
+
+/* ======= MÓDULO DE CONSIGNAÇÃO ======= */
+function abrirModalConsignacao() {
+    if(listaCaixa.length === 0) {
+        mostrarMensagem('Adicione itens ao caixa antes de gerar uma consignação.', 'warning');
+        return;
+    }
+    
+    let htmlResumo = listaCaixa.map(it => `<div>${it.qtd}x ${it.nome} (R$ ${it.preco.toFixed(2).replace('.',',')})</div>`).join('');
+    document.getElementById('consig-resumo-itens').innerHTML = htmlResumo;
+    document.getElementById('consig-total-valor').textContent = `Total Estimado: R$ ${totalCaixa.toFixed(2).replace('.',',')}`;
+    
+    document.getElementById('modal-consignacao').classList.add('active');
+}
+
+function fecharModalConsignacao() {
+    document.getElementById('modal-consignacao').classList.remove('active');
+}
+
+async function finalizarConsignacao(e) {
+    e.preventDefault();
+    
+    const payload = {
+        responsavel: document.getElementById('consig-nome').value,
+        cpf: document.getElementById('consig-cpf').value,
+        endereco_residencial: document.getElementById('consig-endereco').value,
+        telefone: document.getElementById('consig-telefone').value,
+        segundo_contato: document.getElementById('consig-contato-secundario').value,
+        paroquia: document.getElementById('consig-paroquia').value,
+        evento: document.getElementById('consig-evento').value,
+        data_retirada: document.getElementById('consig-data-retirada').value,
+        data_acerto: document.getElementById('consig-data-acerto').value,
+        itens: JSON.stringify(listaCaixa),
+        total_estimado: totalCaixa,
+        status: 'Pendente'
+    };
+
+    try {
+        const resConsig = await _supabase.from('outlet_consignacoes').insert([payload]);
+        if(resConsig.error) throw resConsig.error;
+
+        let contagemItens = {};
+        listaCaixa.forEach(item => { contagemItens[item.id] = (contagemItens[item.id] || 0) + item.qtd; });
+
+        for (let id in contagemItens) {
+            let prodOriginal = todosProdutos.find(p => String(p.id) === String(id));
+            if(prodOriginal) {
+                let novoEstoque = Math.max(0, (prodOriginal.estoque || 0) - contagemItens[id]);
+                await _supabase.from('outlet_produtos').update({ estoque: novoEstoque }).eq('id', id);
+            }
+        }
+
+        mostrarMensagem('Consignação registrada com sucesso!');
+        gerarReciboConsignacao(payload, listaCaixa);
+
+        fecharModalConsignacao();
+        document.getElementById('form-consignacao').reset();
+        document.getElementById('consig-data-retirada').value = new Date().toISOString().split('T')[0];
+        
+        listaCaixa = [];
+        totalCaixa = 0;
+        atualizarVisorCaixa();
+        
+        await carregarBanco();
+        await carregarConsignacoes();
+
+    } catch (err) {
+        mostrarMensagem('Erro ao salvar consignado. Certifique-se de executar no SQL Editor: ALTER TABLE outlet_consignacoes DISABLE ROW LEVEL SECURITY;', 'error');
+    }
+}
+
+async function carregarConsignacoes() {
+    try {
+        const { data, error } = await _supabase.from('outlet_consignacoes').select('*').order('created_at', { ascending: false });
+        if(error) throw error;
+        todasConsignacoes = data || [];
+        renderizarConsignacoes(todasConsignacoes);
+    } catch(err) {
+        console.error("Erro ao carregar consignações:", err);
+    }
+}
+
+function renderizarConsignacoes(lista) {
+    const tbody = document.getElementById('erp-consignados-body');
+    if(!tbody) return;
+
+    if(!lista || lista.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888; padding:20px;">Nenhuma consignação registrada.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = lista.map(c => {
+        let itensParsed = [];
+        try { itensParsed = typeof c.itens === 'string' ? JSON.parse(c.itens) : c.itens; } catch(e) { itensParsed = []; }
+        
+        let itensStr = Array.isArray(itensParsed) 
+            ? itensParsed.map(it => `${it.qtd || 1}x ${it.nome || 'Produto'} (R$ ${Number(it.preco || 0).toFixed(2)})`).join('<br>') 
+            : 'Detalhes indisponíveis';
+
+        let dataRet = c.data_retirada ? c.data_retirada.split('-').reverse().join('/') : '-';
+        let dataAcerto = c.data_acerto ? c.data_acerto.split('-').reverse().join('/') : '-';
+        let status = c.status || 'Pendente';
+        let badgeClass = status.toLowerCase() === 'concluído' || status.toLowerCase() === 'acertado' ? 'status-confirmado' : 'status-pendente';
+
+        let acoesBtn = status.toLowerCase() === 'pendente' || status.toLowerCase() === 'aberto'
+            ? `<button class="btn-success" onclick="abrirModalAcerto('${c.id}')"><i class="fa-solid fa-check"></i> Fazer Acerto</button>`
+            : `<span style="font-size:0.75rem; color:#666;">Acertado</span>`;
+
+        return `
+            <tr>
+                <td style="font-size:0.8rem; color:#555;"><strong>Retirada:</strong> ${dataRet}<br><strong>Devolução:</strong> <span style="color:var(--brand-burgundy); font-weight:bold;">${dataAcerto}</span></td>
+                <td><strong>${c.responsavel}</strong><br><span style="font-size:0.75rem; color:#666;">${c.paroquia || c.evento || '-'} (${c.telefone || ''})</span></td>
+                <td style="font-size:0.8rem;">${itensStr}</td>
+                <td style="font-weight:bold; color:var(--brand-burgundy);">R$ ${Number(c.total_estimado || 0).toFixed(2).replace('.',',')}</td>
+                <td><span class="badge-status ${badgeClass}">${status}</span></td>
+                <td>${acoesBtn}</td>
+            </tr>
+        `;
+    }).join('');
+    observarFotosEstoque();
+}
+
+function filtrarConsignados() {
+    let termo = document.getElementById('consignados-search').value.toLowerCase();
+    let filtrados = todasConsignacoes.filter(c => 
+        (c.responsavel || '').toLowerCase().includes(termo) || 
+        (c.paroquia || '').toLowerCase().includes(termo) || 
+        (c.evento || '').toLowerCase().includes(termo)
+    );
+    renderizarConsignacoes(filtrados);
+}
+
+function abrirModalAcerto(id) {
+    let consig = todasConsignacoes.find(c => String(c.id) === String(id));
+    if(!consig) return;
+
+    document.getElementById('acerto-consig-id').value = consig.id;
+    const inputRepasse = document.getElementById('acerto-percentual-repasse');
+    if(inputRepasse) {
+        inputRepasse.value = 0;
+        inputRepasse.oninput = calcularTotalAcerto;
+        inputRepasse.onkeyup = calcularTotalAcerto;
+        inputRepasse.onchange = calcularTotalAcerto;
+    }
+    document.getElementById('acerto-info-responsavel').innerHTML = `<strong>Responsável:</strong> ${consig.responsavel} | <strong>Devolução Prevista:</strong> ${consig.data_acerto ? consig.data_acerto.split('-').reverse().join('/') : '-'}`;
+
+    let itensParsed = [];
+    try { itensParsed = typeof consig.itens === 'string' ? JSON.parse(consig.itens) : consig.itens; } catch(e) { itensParsed = []; }
+
+    let tbody = document.getElementById('tbody-acerto-itens');
+    tbody.innerHTML = itensParsed.map((it) => `
+        <tr data-id="${it.id}" data-preco="${it.preco}" data-max="${it.qtd}">
+            <td style="font-weight:600; font-size:0.85rem;">${it.nome}</td>
+            <td style="text-align:center;">${it.qtd} un</td>
+            <td><input type="number" class="input-qtd-vendida" min="0" max="${it.qtd}" value="${it.qtd}" style="width:70px; padding:6px; text-align:center;" oninput="calcularTotalAcerto()"></td>
+            <td style="text-align:center; font-weight:bold; color:var(--danger-red);" class="td-devolvido">0 un</td>
+        </tr>
+    `).join('');
+
+    calcularTotalAcerto();
+    document.getElementById('modal-acerto-consignado').classList.add('active');
+}
+
+function fecharModalAcerto() {
+    document.getElementById('modal-acerto-consignado').classList.remove('active');
+}
+
+function calcularTotalAcerto() {
+    let linhas = document.querySelectorAll('#tbody-acerto-itens tr');
+    let totalBruto = 0;
+
+    linhas.forEach(tr => {
+        let preco = Number(tr.getAttribute('data-preco'));
+        let max = Number(tr.getAttribute('data-max'));
+        let inputVendida = tr.querySelector('.input-qtd-vendida');
+        let tdDevolvido = tr.querySelector('.td-devolvido');
+
+        let vendida = Number(inputVendida.value);
+        if(vendida > max) { vendida = max; inputVendida.value = max; }
+        if(vendida < 0) { vendida = 0; inputVendida.value = 0; }
+
+        let devolvido = max - vendida;
+        tdDevolvido.textContent = `${devolvido} un`;
+
+        totalBruto += (vendida * preco);
+    });
+
+    const inputRepasse = document.getElementById('acerto-percentual-repasse');
+    const rawRepasse = inputRepasse ? String(inputRepasse.value).replace(',', '.').trim() : '0';
+    let percentualRepasse = parseFloat(rawRepasse) || 0;
+    if (percentualRepasse < 0) { percentualRepasse = 0; if(inputRepasse) inputRepasse.value = 0; }
+    if (percentualRepasse > 100) { percentualRepasse = 100; if(inputRepasse) inputRepasse.value = 100; }
+
+    const valorRepasse = totalBruto * (percentualRepasse / 100);
+    const totalLiquido = Math.max(0, totalBruto - valorRepasse);
+
+    const elBruto = document.getElementById('acerto-total-bruto');
+    const elPerc = document.getElementById('acerto-label-percentual');
+    const elRepasse = document.getElementById('acerto-valor-repasse');
+    const elLiquido = document.getElementById('acerto-total-calculado');
+
+    if (elBruto) elBruto.textContent = `R$ ${totalBruto.toFixed(2).replace('.', ',')}`;
+    if (elPerc) elPerc.textContent = String(percentualRepasse).replace('.', ',');
+    if (elRepasse) elRepasse.textContent = `R$ ${valorRepasse.toFixed(2).replace('.', ',')}`;
+    if (elLiquido) elLiquido.textContent = `R$ ${totalLiquido.toFixed(2).replace('.', ',')}`;
+}
+
+async function confirmarFechamentoAcerto() {
+    let idConsig = document.getElementById('acerto-consig-id').value;
+    let consigOriginal = todasConsignacoes.find(c => String(c.id) === String(idConsig));
+    if(!consigOriginal) return;
+
+    let itensParsed = [];
+    try { itensParsed = typeof consigOriginal.itens === 'string' ? JSON.parse(consigOriginal.itens) : consigOriginal.itens; } catch(e) { itensParsed = []; }
+
+    let linhas = document.querySelectorAll('#tbody-acerto-itens tr');
+    let novosItensVendidos = [];
+    let itensDevolvidos = [];
+    let totalBrutoVendido = 0;
+    let formaPgto = document.getElementById('acerto-forma-pagamento').value;
+    let percentualRepasse = Math.min(100, Math.max(0, parseFloat(document.getElementById('acerto-percentual-repasse')?.value) || 0));
+
+    try {
+        linhas.forEach((tr, index) => {
+            let itemOrig = itensParsed[index];
+            let vendida = Number(tr.querySelector('.input-qtd-vendida').value);
+            let devolvido = itemOrig.qtd - vendida;
+
+            if(vendida > 0) {
+                novosItensVendidos.push({
+                    id: itemOrig.id,
+                    nome: itemOrig.nome,
+                    preco: itemOrig.preco,
+                    qtd: vendida
+                });
+                totalBrutoVendido += (vendida * itemOrig.preco);
+            }
+
+            if(devolvido > 0) {
+                let prod = todosProdutos.find(p => String(p.id) === String(itemOrig.id));
+                if(!prod) throw new Error(`O produto ${itemOrig.nome || itemOrig.id} não foi encontrado no estoque.`);
+                itensDevolvidos.push({
+                    id: itemOrig.id,
+                    estoque: Number(prod.estoque || 0) + devolvido
+                });
+            }
         });
 
-        let todosProdutos = [];
-        let carrinho = [];
-        let categoriaAtual = '';
-        let indiceFotoCard = {};
-        let galeriaModalFotos = [];
-        let galeriaModalIdx = 0;
-        let observadorFotosVitrine = null;
-        const capasProdutoEmCarregamento = new Map();
-        const FOTO_PRODUTO_PLACEHOLDER = 'https://via.placeholder.com/400x400.png?text=Foto+Indisponível';
+        const valorRepasse = Number((totalBrutoVendido * (percentualRepasse / 100)).toFixed(2));
+        const totalLiquidoLoja = Number(Math.max(0, totalBrutoVendido - valorRepasse).toFixed(2));
 
-        /* ======= PROMOÇÕES: preço vigente ======= */
-        function hojeISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
-        function emPromocao(p) { return p.preco_promocional != null && Number(p.preco_promocional) > 0 && !!p.promocao_fim && p.promocao_fim >= hojeISO(); }
-        function precoVigente(p) { return emPromocao(p) ? Number(p.preco_promocional) : Number(p.preco || 0); }
-        function formatarDataBR(iso) { return iso ? iso.split('-').reverse().join('/') : '-'; }
-
-        function obterFotosProduto(p) {
-            let lista = [];
-            if (Array.isArray(p.imagens_urls)) {
-                lista = p.imagens_urls.filter(u => typeof u === 'string' && u.trim() !== '');
-            } else if (typeof p.imagens_urls === 'string' && p.imagens_urls.trim() !== '') {
-                try {
-                    const parsed = JSON.parse(p.imagens_urls);
-                    if (Array.isArray(parsed)) lista = parsed.filter(u => typeof u === 'string' && u.trim() !== '');
-                } catch (_) {}
-            }
-            if (p.imagem_url && p.imagem_url.trim() !== '' && !lista.includes(p.imagem_url)) {
-                lista.unshift(p.imagem_url);
-            }
-            return lista.length > 0 ? lista : [FOTO_PRODUTO_PLACEHOLDER];
+        for(const item of itensDevolvidos) {
+            const { error } = await _supabase
+                .from('outlet_produtos')
+                .update({ estoque: item.estoque })
+                .eq('id', item.id);
+            if(error) throw error;
         }
 
-        async function carregarCapaProduto(p) {
-            if (p._capaCarregada) return p.imagem_url || FOTO_PRODUTO_PLACEHOLDER;
-            const chave = String(p.id);
-            if (capasProdutoEmCarregamento.has(chave)) return capasProdutoEmCarregamento.get(chave);
+        const { error: errorConsignacao } = await _supabase.from('outlet_consignacoes').update({
+            status: 'Concluído',
+            total_estimado: totalLiquidoLoja
+        }).eq('id', idConsig);
+        if(errorConsignacao) throw errorConsignacao;
 
-            const carregamento = (async () => {
+        if(novosItensVendidos.length > 0) {
+            const sufixoRepasse = percentualRepasse > 0
+                ? ` (Repasse ${String(percentualRepasse).replace('.', ',')}%: R$ ${valorRepasse.toFixed(2).replace('.', ',')})`
+                : '';
+            const { error: errorVenda } = await _supabase.from('outlet_vendas').insert([{
+                cliente_nome: `Consignado - ${consigOriginal.responsavel}${sufixoRepasse}`,
+                cliente_telefone: consigOriginal.telefone || '',
+                itens: JSON.stringify(novosItensVendidos),
+                total: totalLiquidoLoja,
+                status: 'Confirmado',
+                forma_pagamento: formaPgto
+            }]);
+            if(errorVenda) throw errorVenda;
+        }
+
+        mostrarMensagem('Acerto de consignado concluído com sucesso!');
+        fecharModalAcerto();
+
+        await carregarBanco();
+        await carregarConsignacoes();
+        await carregarVendas();
+
+    } catch(err) {
+        mostrarMensagem('Erro ao fechar acerto: ' + err.message, 'error');
+    }
+}
+
+function gerarReciboConsignacao(payload, lista) {
+    const janela = window.open('', '', 'width=800,height=600');
+    let htmlItens = lista.map((it, index) => `
+        <tr>
+            <td style="border: 1px solid #000; padding: 5px; text-align: center;">${index + 1}</td>
+            <td style="border: 1px solid #000; padding: 5px;">${it.nome}</td>
+            <td style="border: 1px solid #000; padding: 5px; text-align: center;">${it.qtd}</td>
+            <td style="border: 1px solid #000; padding: 5px; text-align: right;">R$ ${it.preco.toFixed(2).replace('.',',')}</td>
+            <td style="border: 1px solid #000; padding: 5px; text-align: right;">R$ ${(it.preco * it.qtd).toFixed(2).replace('.',',')}</td>
+        </tr>
+    `).join('');
+
+    let html = `
+        <html>
+        <head>
+            <title>Ficha de Consignação - Outlet Católico</title>
+            <style>
+                body { font-family: Arial, sans-serif; font-size: 12px; color: #000; padding: 20px; }
+                h2 { text-align: center; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 20px; }
+                .info-box { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+                .info-box td { border: 1px solid #000; padding: 6px; }
+                .table-itens { width: 100%; border-collapse: collapse; margin-top: 10px; }
+                .table-itens th, .table-itens td { border: 1px solid #000; padding: 6px; }
+                .table-itens th { background-color: #f0f0f0; }
+            </style>
+        </${'head'}>
+        <body>
+            <h2>FOLHA DE CONTROLE DE MERCADORIAS EM CONSIGNAÇÃO</h2>
+            <table class="info-box">
+                <tr>
+                    <td><strong>Responsável:</strong> ${payload.responsavel}</td>
+                    <td><strong>CPF:</strong> ${payload.cpf || ''}</td>
+                    <td><strong>Telefone:</strong> ${payload.telefone}</td>
+                </tr>
+                <tr>
+                    <td colspan="3"><strong>Endereço Residencial:</strong> ${payload.endereco_residencial || ''}</td>
+                </tr>
+                <tr>
+                    <td colspan="2"><strong>Paróquia:</strong> ${payload.paroquia || ''}</td>
+                    <td><strong>Evento:</strong> ${payload.evento || ''}</td>
+                </tr>
+                <tr>
+                    <td colspan="2"><strong>Data da Retirada:</strong> ${payload.data_retirada.split('-').reverse().join('/')}</td>
+                    <td><strong>Data Prevista p/ Acerto:</strong> ${payload.data_acerto.split('-').reverse().join('/')}</td>
+                </tr>
+                <tr>
+                    <td colspan="3"><strong>Segundo Contato:</strong> ${payload.segundo_contato || ''}</td>
+                </tr>
+            </table>
+
+            <h3 style="margin-top:20px; text-transform:uppercase;">1. Produtos Entregues em Consignação</h3>
+            <table class="table-itens">
+                <thead>
+                    <tr><th>Nº</th><th>PRODUTO</th><th>QTD</th><th>VALOR UNIT.</th><th>VALOR TOTAL</th></tr>
+                </thead>
+                <tbody>${htmlItens}</tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="4" style="text-align: right; font-weight: bold; padding:8px;">TOTAL ESTIMADO:</td>
+                        <td style="text-align: right; font-weight: bold; padding:8px;">R$ ${payload.total_estimado.toFixed(2).replace('.',',')}</td>
+                    </tr>
+                </tfoot>
+            </table>
+            
+            <div style="margin-top: 60px; text-align: center;">
+                <p>_________________________________________________________</p>
+                <p>Assinatura do Responsável</p>
+            </div>
+            
+            <${'script'}>
+                window.onload = function() { window.print(); setTimeout(function() { window.close(); }, 500); }
+            </${'script'}>
+        </${'body'}>
+        </${'html'}>
+    `;
+    janela.document.write(html);
+    janela.document.close();
+}
+
+function renderizarGraficosEstoque() {
+    let produtosBaixos = [...todosProdutos]
+        .filter(p => Number(p.estoque || 0) <= 3)
+        .sort((a, b) => Number(a.estoque || 0) - Number(b.estoque || 0))
+        .slice(0, 6);
+    
+    const ctxEstBaixo = document.getElementById('chartEstoqueBaixo').getContext('2d');
+    if(chartEstoqueBaixoInstance) chartEstoqueBaixoInstance.destroy();
+
+    chartEstoqueBaixoInstance = new Chart(ctxEstBaixo, {
+        type: 'bar',
+        data: {
+            labels: produtosBaixos.map(p => (p.nome || '').substring(0, 20) + ((p.nome || '').length > 20 ? '...' : '')),
+            datasets: [{
+                label: 'Estoque Atual (un)',
+                data: produtosBaixos.map(p => Number(p.estoque || 0)),
+                backgroundColor: produtosBaixos.map(p => Number(p.estoque || 0) <= 0 ? '#dc3545' : '#C09A53'),
+                borderRadius: 4
+            }]
+        },
+        options: { 
+            indexAxis: 'y', 
+            responsive: true, 
+            maintainAspectRatio: false, 
+            scales: { 
+                x: { beginAtZero: true, min: 0, suggestedMax: 5, ticks: { stepSize: 1 } },
+                y: { ticks: { font: { size: 10 } } }
+            }, 
+            plugins: { legend: { display: false } } 
+        }
+    });
+
+    produtosEsgotados = [];
+    produtosEstoqueBaixo = [];
+    produtosEstoqueNormal = [];
+
+    todosProdutos.forEach(p => {
+        let est = Number(p.estoque || 0);
+        if(est <= 0) produtosEsgotados.push(p);
+        else if(est <= 3) produtosEstoqueBaixo.push(p);
+        else produtosEstoqueNormal.push(p);
+    });
+
+    const ctxResumo = document.getElementById('chartResumoEstoque').getContext('2d');
+    if(chartResumoEstoqueInstance) chartResumoEstoqueInstance.destroy();
+
+    chartResumoEstoqueInstance = new Chart(ctxResumo, {
+        type: 'doughnut',
+        data: {
+            labels: [`Esgotados (${produtosEsgotados.length})`, `Estoque Baixo (${produtosEstoqueBaixo.length})`, `Normal (${produtosEstoqueNormal.length})`],
+            datasets: [{
+                data: [produtosEsgotados.length, produtosEstoqueBaixo.length, produtosEstoqueNormal.length],
+                backgroundColor: ['#dc3545', '#ffc107', '#198754']
+            }]
+        },
+        options: { 
+            responsive: true, 
+            maintainAspectRatio: false, 
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+            onClick: (e, activeEls) => {
+                if (activeEls.length > 0) { mostrarListaDoughnut(activeEls[0].index); }
+            }
+        }
+    });
+}
+
+function mostrarListaDoughnut(index) {
+    document.getElementById('view-chart-doughnut').style.display = 'none';
+    document.getElementById('view-list-doughnut').style.display = 'flex';
+    
+    let titulo = '';
+    let cor = '';
+    let lista = [];
+
+    if (index === 0) { titulo = 'Produtos Esgotados'; cor = 'var(--danger-red)'; lista = produtosEsgotados; }
+    else if (index === 1) { titulo = 'Estoque Baixo (1 a 3)'; cor = 'var(--warning-yellow)'; lista = produtosEstoqueBaixo; }
+    else if (index === 2) { titulo = 'Estoque Normal (>3)'; cor = 'var(--success-green)'; lista = produtosEstoqueNormal; }
+
+    document.getElementById('titulo-lista-doughnut').innerHTML = `<span style="color:${cor};"><i class="fa-solid fa-box"></i> ${titulo}</span>`;
+    
+    const tbody = document.getElementById('tbody-lista-doughnut');
+    if(lista.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="2" style="text-align:center; color:#888; font-size:0.8rem;">Nenhum produto nesta categoria.</td></tr>`;
+    } else {
+        tbody.innerHTML = lista.map(p => `
+            <tr>
+                <td style="font-size:0.8rem; font-weight:600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px;" title="${p.nome}">${p.nome}</td>
+                <td style="font-weight:bold; color:${cor};">${p.estoque} un</td>
+            </tr>
+        `).join('');
+    }
+}
+
+function voltarGraficoDoughnut() {
+    document.getElementById('view-list-doughnut').style.display = 'none';
+    document.getElementById('view-chart-doughnut').style.display = 'flex';
+}
+
+function renderizarPDV(lista) {
+    const tbody = document.getElementById('pdv-table-body');
+    if(!tbody) return;
+    tbody.innerHTML = lista.map((p, index) => {
+        const semEstoque = (p.estoque || 0) <= 0;
+        return `<tr>
+            <td style="font-size:0.8rem; color:#666;">${p.sku || '-'}</td>
+            <td style="font-weight:600; font-size: 0.85rem;">${p.nome}</td>
+            <td>${p.estoque || 0} un</td>
+            <td style="color:var(--brand-burgundy); font-weight:bold;">${emPromocao(p) ? `<span style="text-decoration:line-through; color:#999; font-weight:400; font-size:0.75rem;">R$ ${Number(p.preco || 0).toFixed(2).replace('.', ',')}</span><br>` : ''}R$ ${precoVigente(p).toFixed(2).replace('.', ',')}</td>
+            <td><button type="button" class="btn-secundary" data-pdv-index="${index}" style="padding: 4px 8px; font-size:0.75rem;" ${semEstoque ? 'disabled style="opacity:0.5;"' : ''}>+ Add</button></td>
+        </tr>`;
+    }).join('');
+    tbody.querySelectorAll('[data-pdv-index]').forEach(button => {
+        const produto = lista[Number(button.dataset.pdvIndex)];
+        if(produto) button.addEventListener('click', () => addCaixa(produto.id));
+    });
+}
+
+function filtrarPDV() {
+    var termo = document.getElementById('pdv-search').value.toLowerCase();
+    var filtrados = todosProdutos.filter(p => (p.nome || '').toLowerCase().includes(termo) || (p.sku || '').toLowerCase().includes(termo));
+    renderizarPDV(filtrados);
+}
+
+function addCaixa(id) {
+    const produto = todosProdutos.find(p => String(p.id) === String(id));
+    if(!produto) return;
+
+    const preco = precoVigente(produto);
+    let index = listaCaixa.findIndex(it => String(it.id) === String(produto.id));
+    if(index > -1) { listaCaixa[index].qtd++; } 
+    else { listaCaixa.push({ id: produto.id, nome: produto.nome, preco, qtd: 1 }); }
+    totalCaixa += Number(preco);
+    atualizarVisorCaixa();
+}
+
+function removerDoCaixa(id, preco) {
+    let index = listaCaixa.findIndex(it => String(it.id) === String(id));
+    if(index > -1) {
+        totalCaixa -= Number(preco);
+        if(listaCaixa[index].qtd > 1) { listaCaixa[index].qtd--; }
+        else { listaCaixa.splice(index, 1); }
+        atualizarVisorCaixa();
+    }
+}
+
+function atualizarVisorCaixa() {
+    document.getElementById('total-caixa').textContent = 'R$ ' + Math.max(0, totalCaixa).toFixed(2).replace('.',',');
+    if(listaCaixa.length === 0) {
+        document.getElementById('itens-caixa').innerHTML = 'Caixa livre.';
+        return;
+    }
+    document.getElementById('itens-caixa').innerHTML = listaCaixa.map(item => `
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px dashed #CCC; padding:5px 0;">
+            <div style="flex:1;"><span style="font-weight:bold; color:var(--brand-burgundy); margin-right:5px;">${item.qtd}x</span> ${item.nome}</div>
+            <div style="display:flex; gap: 10px; align-items:center;">
+                <strong>R$ ${(item.preco * item.qtd).toFixed(2).replace('.', ',')}</strong>
+                <button onclick="removerDoCaixa('${item.id}', ${item.preco})" style="background:none; border:none; color:red; cursor:pointer;"><i class="fa-solid fa-minus-circle"></i></button>
+            </div>
+        </div>
+    `).join('');
+}
+
+async function finalizarVendaPDV() {
+    if(listaCaixa.length === 0) { mostrarMensagem('O caixa está vazio.', 'warning'); return; }
+    var formaPgto = document.getElementById('forma-pagamento').value;
+    try {
+        let contagemItens = {};
+        listaCaixa.forEach(item => { contagemItens[item.id] = (contagemItens[item.id] || 0) + item.qtd; });
+
+        for (let id in contagemItens) {
+            let prodOriginal = todosProdutos.find(p => String(p.id) === String(id));
+            if(prodOriginal) {
+                let novoEstoque = Math.max(0, (prodOriginal.estoque || 0) - contagemItens[id]);
+                await _supabase.from('outlet_produtos').update({ estoque: novoEstoque }).eq('id', id);
+            }
+        }
+
+        await _supabase.from('outlet_vendas').insert([{
+            cliente_nome: 'Balcão (PDV)',
+            itens: JSON.stringify(listaCaixa),
+            total: totalCaixa,
+            status: 'Confirmado',
+            forma_pagamento: formaPgto
+        }]);
+
+        mostrarMensagem('Venda PDV realizada com sucesso e estoque atualizado!');
+        listaCaixa = [];
+        totalCaixa = 0;
+        atualizarVisorCaixa();
+        await carregarBanco();
+        await carregarVendas();
+    } catch (err) { mostrarMensagem('Erro ao finalizar venda: ' + err.message, 'error'); }
+}
+
+function calcularMargemLucroModal() {
+    const custo = parseFloat(document.getElementById('form-preco-custo')?.value) || 0;
+    const venda = parseFloat(document.getElementById('form-preco')?.value) || 0;
+    const badge = document.getElementById('margem-percentual-badge');
+    const lucroTexto = document.getElementById('lucro-unitario-texto');
+    const box = document.getElementById('box-margem-lucro');
+
+    if (!badge || !lucroTexto || !box) return;
+
+    const lucroUnitario = venda - custo;
+    const margem = venda > 0 ? ((venda - custo) / venda) * 100 : 0;
+
+    lucroTexto.textContent = `Lucro bruto unitário: ${lucroUnitario.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`;
+    badge.textContent = `${margem.toFixed(2).replace('.', ',')}%`;
+
+    if (venda <= 0 || custo <= 0) {
+        badge.style.color = '#666';
+        box.style.background = '#F8F9FA';
+        box.style.borderColor = '#DDD';
+    } else if (margem < 0) {
+        badge.style.color = '#DC3545';
+        box.style.background = '#F8D7DA';
+        box.style.borderColor = '#F5C2C7';
+    } else if (margem < 20) {
+        badge.style.color = '#856404';
+        box.style.background = '#FFF3CD';
+        box.style.borderColor = '#FFEEBA';
+    } else {
+        badge.style.color = '#198754';
+        box.style.background = '#D1E7DD';
+        box.style.borderColor = '#BADBCC';
+    }
+}
+
+/* ======= GALERIA DE MÚLTIPLAS FOTOS + COMPRESSÃO E UPLOAD STORAGE ======= */
+function extrairListaFotosProduto(p) {
+    let lista = [];
+    if (Array.isArray(p.imagens_urls)) {
+        lista = p.imagens_urls.filter(u => typeof u === 'string' && u.trim() !== '');
+    } else if (typeof p.imagens_urls === 'string' && p.imagens_urls.trim() !== '') {
+        try {
+            const parsed = JSON.parse(p.imagens_urls);
+            if (Array.isArray(parsed)) lista = parsed.filter(u => typeof u === 'string' && u.trim() !== '');
+        } catch (_) {}
+    }
+    if (p.imagem_url && p.imagem_url.trim() !== '' && !lista.includes(p.imagem_url)) {
+        lista.unshift(p.imagem_url);
+    }
+    return lista;
+}
+
+async function carregarGaleriaCompletaProduto(p) {
+    if (p._galeriaCarregada) return;
+    const { data, error } = await _supabase
+        .from('outlet_produtos')
+        .select('imagem_url,imagens_urls')
+        .eq('id', p.id)
+        .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('Produto não encontrado ao carregar as fotos.');
+    Object.assign(p, data, { _galeriaCarregada: true });
+}
+
+async function carregarCapaEstoque(img) {
+    const produto = todosProdutos.find(p => String(p.id) === img.dataset.productImageId);
+    if (!produto) return;
+    const chave = String(produto.id);
+    try {
+        let carregamento = capasEstoqueEmCarregamento.get(chave);
+        if (!carregamento) {
+            carregamento = (async () => {
+                if (typeof produto.imagem_url === 'string') return produto.imagem_url;
                 const { data, error } = await _supabase
                     .from('outlet_produtos')
                     .select('imagem_url')
-                    .eq('id', p.id)
+                    .eq('id', produto.id)
                     .maybeSingle();
                 if (error) throw error;
-                p.imagem_url = data ? data.imagem_url : '';
-                p._capaCarregada = true;
-                return p.imagem_url || FOTO_PRODUTO_PLACEHOLDER;
+                produto.imagem_url = data ? data.imagem_url : '';
+                return produto.imagem_url;
             })();
-            capasProdutoEmCarregamento.set(chave, carregamento);
-            try {
-                return await carregamento;
-            } finally {
-                capasProdutoEmCarregamento.delete(chave);
-            }
+            capasEstoqueEmCarregamento.set(chave, carregamento);
         }
+        const url = await carregamento;
+        if (img.isConnected) img.src = url || FOTO_PRODUTO_PLACEHOLDER;
+    } catch (err) {
+        console.error('Erro ao carregar foto do produto no estoque:', err);
+        if (img.isConnected) img.src = FOTO_PRODUTO_PLACEHOLDER;
+    } finally {
+        img.removeAttribute('data-product-image-id');
+        capasEstoqueEmCarregamento.delete(chave);
+    }
+}
 
-        function carregarFotosVisiveisVitrine() {
-            if (observadorFotosVitrine) observadorFotosVitrine.disconnect();
-            const imagens = document.querySelectorAll('#product-grid img[data-product-image-id]');
-            const carregarImagem = async img => {
-                const produto = todosProdutos.find(p => String(p.id) === img.dataset.productImageId);
-                if (!produto) return;
-                try {
-                    const url = await carregarCapaProduto(produto);
-                    if (img.isConnected) img.src = url;
-                } catch (err) {
-                    console.error('Erro ao carregar foto do produto:', err);
-                    if (img.isConnected) img.src = FOTO_PRODUTO_PLACEHOLDER;
-                }
-                img.removeAttribute('data-product-image-id');
-            };
-
-            if (!('IntersectionObserver' in window)) {
-                imagens.forEach(img => carregarImagem(img));
-                return;
-            }
-            observadorFotosVitrine = new IntersectionObserver(entries => {
-                entries.forEach(entry => {
-                    if (!entry.isIntersecting) return;
-                    observadorFotosVitrine.unobserve(entry.target);
-                    carregarImagem(entry.target);
-                });
-            }, { rootMargin: '200px' });
-            imagens.forEach(img => observadorFotosVitrine.observe(img));
-        }
-
-        async function carregarGaleriaProduto(p) {
-            if (p._galeriaCarregada) return;
-            const { data, error } = await _supabase
-                .from('outlet_produtos')
-                .select('imagem_url,imagens_urls')
-                .eq('id', p.id)
-                .maybeSingle();
-            if (error) throw error;
-            if (!data) throw new Error('Produto não encontrado ao carregar as fotos.');
-            Object.assign(p, data, { _capaCarregada: true, _galeriaCarregada: true });
-        }
-
-        document.addEventListener("DOMContentLoaded", async () => {
-            const paymentResult = new URLSearchParams(window.location.search).get('payment');
-            const returnMessage = document.getElementById('payment-return-message');
-            const paymentMessages = {
-                success: 'Retorno do Mercado Pago recebido. A confirmação definitiva do pedido será atualizada após a validação segura da notificação de pagamento.',
-                pending: 'Seu pagamento está em análise ou aguardando confirmação. Não é necessário refazer o pedido.',
-                failure: 'O pagamento não foi concluído. Você pode tentar novamente pelo carrinho.'
-            };
-            if(paymentMessages[paymentResult]) {
-                returnMessage.textContent = paymentMessages[paymentResult];
-                returnMessage.style.display = 'block';
-            }
-            await carregarProdutos();
+function observarFotosEstoque() {
+    if (observadorFotosEstoque) observadorFotosEstoque.disconnect();
+    const imagens = document.querySelectorAll('#erp-table-body img[data-product-image-id]');
+    if (!('IntersectionObserver' in window)) {
+        imagens.forEach(img => carregarCapaEstoque(img));
+        return;
+    }
+    observadorFotosEstoque = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+            if (!entry.isIntersecting) return;
+            observadorFotosEstoque.unobserve(entry.target);
+            carregarCapaEstoque(entry.target);
         });
+    }, { rootMargin: '200px' });
+    imagens.forEach(img => observadorFotosEstoque.observe(img));
+}
 
-        function navegar(secao) {
-            document.querySelectorAll('.view-section').forEach(s => s.classList.remove('active'));
-            if(secao === 'inicio') document.getElementById('sec-inicio').classList.add('active');
-            else document.getElementById('sec-contato').classList.add('active');
-        }
+function renderizarGaleriaModalProduto() {
+    const container = document.getElementById('galeria-fotos-preview');
+    if (!container) return;
 
-        async function carregarProdutos() {
-            try {
-                const { data, error } = await _supabase
-                    .from('outlet_produtos')
-                    .select('id,sku,nome,modelo,tamanho,cor,preco,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
-                    .order('id', { ascending: false });
-                if (error) throw error;
-                todosProdutos = data || [];
-                filtrarVitrine();
-            } catch (err) {
-                console.error("Erro ao carregar produtos do banco:", err);
-                const migracaoPendente = err.code === '42703' && /modelo|tamanho|cor/i.test(err.message || '');
-                const mensagem = migracaoPendente
-                    ? 'Aplique a migração de variantes no Supabase antes de carregar o catálogo.'
-                    : 'Não foi possível carregar os produtos do banco de dados. Atualize a página ou verifique a conexão.';
-                document.getElementById('resultado-count').textContent = migracaoPendente
-                    ? 'Atualização do banco necessária.'
-                    : 'Não foi possível carregar os produtos.';
-                document.getElementById('product-grid').innerHTML =
-                    `<p style="grid-column:1/-1; text-align:center; padding:40px; color:#842029;">${mensagem}</p>`;
-            }
-        }
+    if (fotosProdutoModal.length === 0) {
+        container.innerHTML = '<p style="text-align:center; color:#888; font-size:0.8rem; padding:20px 0;">Nenhuma foto adicionada. Selecione uma ou mais imagens acima.</p>';
+        return;
+    }
 
-        function filtrarPorCategoria(cat, btn) {
-            document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
-            if(btn) btn.classList.add('active');
-            categoriaAtual = cat.toLowerCase();
-            navegar('inicio');
-            filtrarVitrine();
-        }
+    container.innerHTML = `<div class="galeria-fotos-grid">` + fotosProdutoModal.map((item, idx) => `
+        <div class="foto-thumb-item ${idx === 0 ? 'capa' : ''}">
+            <img src="${item.url}" alt="Foto ${idx + 1}">
+            ${idx === 0 ? '<span class="foto-thumb-badge">CAPA</span>' : ''}
+            <div class="foto-thumb-actions">
+                ${idx > 0 ? `<button type="button" class="foto-thumb-btn star" title="Definir como capa" onclick="definirFotoCapaModal(${idx})"><i class="fa-solid fa-star"></i></button>` : ''}
+                <button type="button" class="foto-thumb-btn del" title="Remover foto" onclick="removerFotoModal(${idx})"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </div>
+    `).join('') + `</div>`;
+}
 
-        function filtrarVitrine(forcarOrdem = null) {
-            const termo = document.getElementById('filtro-nome-loja').value.toLowerCase();
-            let ordem = forcarOrdem || document.getElementById('filtro-ordem-loja').value;
-            if(forcarOrdem) document.getElementById('filtro-ordem-loja').value = forcarOrdem;
-            
-            let filtrados = todosProdutos.filter(p => [p.nome, p.modelo, p.tamanho, p.cor, p.sku]
-                .some(valor => (valor || '').toLowerCase().includes(termo)));
-            if(categoriaAtual !== '') filtrados = filtrados.filter(p =>
-                (p.modelo || p.nome || '').toLowerCase().includes(categoriaAtual));
+function definirFotoCapaModal(index) {
+    if (index <= 0 || index >= fotosProdutoModal.length) return;
+    const [escolhida] = fotosProdutoModal.splice(index, 1);
+    fotosProdutoModal.unshift(escolhida);
+    renderizarGaleriaModalProduto();
+}
 
-            if (ordem === 'estoque') filtrados = filtrados.filter(p => (p.estoque || 0) > 0);
+function removerFotoModal(index) {
+    const removida = fotosProdutoModal[index];
+    if (removida && removida.url && removida.url.startsWith('blob:')) {
+        URL.revokeObjectURL(removida.url);
+    }
+    fotosProdutoModal.splice(index, 1);
+    renderizarGaleriaModalProduto();
+}
 
-            const porModelo = new Map();
-            filtrados.forEach(p => {
-                const modelo = String(p.modelo || p.nome || '').trim();
-                const chave = modelo.toLocaleLowerCase() || String(p.id);
-                if (!porModelo.has(chave)) porModelo.set(chave, []);
-                porModelo.get(chave).push(p);
-            });
-            let grupos = [];
-            porModelo.forEach(produtos => {
-                const temVariantes = produtos.length > 1 &&
-                    produtos.some(p => (p.tamanho || '').trim() || (p.cor || '').trim());
-                if (temVariantes) {
-                    grupos.push({ modelo: produtos[0].modelo || produtos[0].nome || 'Produto', produtos });
+function comprimirImagemArquivo(file, maxDim = 1000, qualidade = 0.82) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        img.onload = () => {
+            URL.revokeObjectURL(objectUrl);
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+                if (width > height) {
+                    height = Math.round((height * maxDim) / width);
+                    width = maxDim;
                 } else {
-                    produtos.forEach(p => grupos.push({
-                        modelo: p.modelo || p.nome || 'Produto',
-                        produtos: [p]
-                    }));
+                    width = Math.round((width * maxDim) / height);
+                    height = maxDim;
                 }
-            });
-            if (ordem === 'menor-preco') grupos.sort((a, b) =>
-                Math.min.apply(null, a.produtos.map(precoVigente)) - Math.min.apply(null, b.produtos.map(precoVigente)));
-            else if (ordem === 'maior-preco') grupos.sort((a, b) =>
-                Math.max.apply(null, b.produtos.map(precoVigente)) - Math.max.apply(null, a.produtos.map(precoVigente)));
-
-            document.getElementById('resultado-count').textContent = `Exibindo ${grupos.length} produtos`;
-            const grid = document.getElementById('product-grid');
-            
-            if(grupos.length === 0) {
-                grid.innerHTML = '<p style="grid-column: 1/-1; text-align:center; padding: 40px; color:#888;">Nenhum produto encontrado.</p>';
-                return;
             }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            canvas.toBlob(
+                (blob) => {
+                    if (!blob) return reject(new Error('Falha ao comprimir imagem.'));
+                    resolve(blob);
+                },
+                'image/jpeg',
+                qualidade
+            );
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('Arquivo de imagem inválido.'));
+        };
+        img.src = objectUrl;
+    });
+}
 
-            const escaparHtml = valor => String(valor == null ? '' : valor).replace(/[&<>"']/g, caractere => ({
-                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-            })[caractere]);
-            const ordenarTamanhos = valores => {
-                const ordemTamanhos = ['PP', 'P', 'M', 'G', 'GG', 'XG', 'XGG', 'EG', 'U', 'ÚNICO'];
-                return valores.sort((a, b) => {
-                    const nomeA = a.nome || 'Único';
-                    const nomeB = b.nome || 'Único';
-                    const ia = ordemTamanhos.indexOf(nomeA.toLocaleUpperCase());
-                    const ib = ordemTamanhos.indexOf(nomeB.toLocaleUpperCase());
-                    if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-                    return nomeA.localeCompare(nomeB, 'pt-BR', { numeric: true, sensitivity: 'base' });
-                });
-            };
-            const agruparVariantesPorCor = produtos => {
-                const cores = [];
-                produtos.forEach(p => {
-                    const nomeCor = (p.cor || '').trim();
-                    const chaveCor = nomeCor.toLocaleLowerCase();
-                    let cor = cores.find(item => item.chave === chaveCor);
-                    if (!cor) {
-                        cor = { chave: chaveCor, nome: nomeCor, produtos: [] };
-                        cores.push(cor);
-                    }
-                    cor.produtos.push(p);
-                });
-                return cores;
-            };
-            const obterTamanhosPorCor = cor => {
-                const tamanhos = [];
-                cor.produtos.forEach(p => {
-                    const tamanho = (p.tamanho || '').trim();
-                    const chave = tamanho.toLocaleLowerCase();
-                    let item = tamanhos.find(opcao => opcao.chave === chave);
-                    if (!item) {
-                        item = { chave, nome: tamanho, produto: p };
-                        tamanhos.push(item);
-                    } else if (Number(p.estoque) > Number(item.produto.estoque)) {
-                        item.produto = p;
-                    }
-                });
-                return ordenarTamanhos(tamanhos);
-            };
-            const modelosRenderizados = grupos.map((grupo, indice) => {
-                const produtos = grupo.produtos;
-                const varianteInicial = produtos.find(p => Number(p.estoque) > 0) || produtos[0];
-                const temOpcoes = produtos.some(p => (p.tamanho || '').trim() || (p.cor || '').trim());
-                const cores = agruparVariantesPorCor(produtos);
-                const indiceCorInicial = Math.max(0, cores.findIndex(cor => cor.produtos.some(p => String(p.id) === String(varianteInicial.id))));
-                const tamanhosIniciais = obterTamanhosPorCor(cores[indiceCorInicial]);
-                const selecionadoInicial = tamanhosIniciais.find(item => String(item.produto.id) === String(varianteInicial.id))
-                    || tamanhosIniciais.find(item => Number(item.produto.estoque) > 0)
-                    || tamanhosIniciais[0];
-                const produtoInicial = selecionadoInicial ? selecionadoInicial.produto : varianteInicial;
-                const preco = precoVigente(produtoInicial).toFixed(2).replace('.', ',');
-                const promo = emPromocao(produtoInicial);
-                const optionsCores = cores.map((cor, i) => {
-                    const esgotada = cor.produtos.every(p => Number(p.estoque) <= 0);
-                    const rotulo = cor.nome || 'Padrão';
-                    return `<option value="${i}" ${i === indiceCorInicial ? 'selected' : ''}>${escaparHtml(rotulo)}${esgotada ? ' (Esgotada)' : ''}</option>`;
-                }).join('');
-                const optionsTamanhos = tamanhosIniciais.map(item => {
-                    const rotulo = item.nome || 'Único';
-                    const esgotado = Number(item.produto.estoque) <= 0;
-                    return `<option value="${escaparHtml(item.produto.id)}" ${String(item.produto.id) === String(produtoInicial.id) ? 'selected' : ''} ${esgotado ? 'disabled' : ''}>${escaparHtml(rotulo)}${esgotado ? ' (Esgotado)' : ''}</option>`;
-                }).join('');
-                const identificadorImagem = escaparHtml(produtoInicial.id);
-                return `
-                    <div class="product-card" data-product-group="${indice}">
-                        <span class="badge-out" style="${Number(produtoInicial.estoque) > 0 ? 'display:none;' : ''}">ESGOTADO</span>
-                        <span class="badge-promo" style="${promo ? '' : 'display:none;'}">PROMOÇÃO</span>
-                        <div class="product-img-wrapper" data-product-id="${identificadorImagem}">
-                            <img src="${FOTO_PRODUTO_PLACEHOLDER}" data-product-image-id="${identificadorImagem}" alt="${escaparHtml(grupo.modelo)}" class="product-img" loading="lazy">
-                        </div>
-                        <div class="product-info">
-                            <div>
-                                <p class="variant-sku" style="font-size:0.75rem; color:#999; margin-bottom:4px;">SKU: ${escaparHtml(produtoInicial.sku || '-')}</p>
-                                <h4 style="font-size:0.95rem; margin-bottom:10px;">${escaparHtml(grupo.modelo)}</h4>
-                                ${temOpcoes ? `
-                                    <div class="variant-selectors">
-                                        <div>
-                                            <label>Cor / Paleta</label>
-                                            <select class="variant-color">${optionsCores}</select>
-                                        </div>
-                                        <div>
-                                            <label>Tamanho</label>
-                                            <select class="variant-size">${optionsTamanhos}</select>
-                                        </div>
-                                    </div>
-                                ` : ''}
-                            </div>
-                            <div>
-                                <p class="variant-price-original" style="font-size:0.8rem; color:#999; text-decoration:line-through; ${promo ? '' : 'display:none;'}">R$ ${Number(produtoInicial.preco || 0).toFixed(2).replace('.', ',')}</p>
-                                <p class="variant-price" style="font-weight:700; color:var(--brand-burgundy); font-size:1.3rem; margin-bottom:4px;">R$ ${preco}</p>
-                                <p class="variant-promo-date" style="font-size:0.72rem; color:var(--brand-text-brown); font-weight:600; margin-bottom:4px; ${promo ? '' : 'display:none;'}">Promoção até ${formatarDataBR(produtoInicial.promocao_fim)}</p>
-                                <p class="variant-stock" style="font-size:0.78rem; color:#666;">Estoque: ${Number(produtoInicial.estoque) || 0} un</p>
-                                <button class="btn-add-cart" data-product-id="${identificadorImagem}" ${Number(produtoInicial.estoque) <= 0 ? 'disabled style="background:#6C757D;"' : ''}><i class="fa-solid fa-cart-plus"></i> ${Number(produtoInicial.estoque) > 0 ? 'Adicionar ao Carrinho' : 'Esgotado'}</button>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            });
-            grid.innerHTML = modelosRenderizados.join('');
-            grid.querySelectorAll('.product-card').forEach(card => {
-                const indice = Number(card.dataset.productGroup);
-                const grupo = grupos[indice];
-                const corSelect = card.querySelector('.variant-color');
-                const tamanhoSelect = card.querySelector('.variant-size');
-                const cores = agruparVariantesPorCor(grupo.produtos);
-                const atualizarProdutoSelecionado = produto => {
-                    if (!produto) return;
-                    const esgotado = Number(produto.estoque) <= 0;
-                    const promocao = emPromocao(produto);
-                    card.dataset.selectedProductId = produto.id;
-                    card.querySelector('.variant-sku').textContent = `SKU: ${produto.sku || '-'}`;
-                    card.querySelector('.variant-price').textContent = `R$ ${precoVigente(produto).toFixed(2).replace('.', ',')}`;
-                    const precoOriginal = card.querySelector('.variant-price-original');
-                    precoOriginal.textContent = `R$ ${Number(produto.preco || 0).toFixed(2).replace('.', ',')}`;
-                    precoOriginal.style.display = promocao ? '' : 'none';
-                    const promoData = card.querySelector('.variant-promo-date');
-                    promoData.textContent = `Promoção até ${formatarDataBR(produto.promocao_fim)}`;
-                    promoData.style.display = promocao ? '' : 'none';
-                    card.querySelector('.variant-stock').textContent = `Estoque: ${Number(produto.estoque) || 0} un`;
-                    card.querySelector('.badge-out').style.display = esgotado ? '' : 'none';
-                    card.querySelector('.badge-promo').style.display = promocao ? '' : 'none';
-                    const botao = card.querySelector('.btn-add-cart');
-                    botao.dataset.productId = produto.id;
-                    botao.disabled = esgotado;
-                    botao.style.background = esgotado ? '#6C757D' : '';
-                    botao.innerHTML = `<i class="fa-solid fa-cart-plus"></i> ${esgotado ? 'Esgotado' : 'Adicionar ao Carrinho'}`;
-                    const wrapper = card.querySelector('.product-img-wrapper');
-                    const imagem = card.querySelector('.product-img');
-                    wrapper.dataset.productId = produto.id;
-                    imagem.alt = `${grupo.modelo}${produto.tamanho ? ` - ${produto.tamanho}` : ''}${produto.cor ? ` - ${produto.cor}` : ''}`;
-                    imagem.dataset.productImageId = produto.id;
-                    imagem.src = produto._capaCarregada ? (produto.imagem_url || FOTO_PRODUTO_PLACEHOLDER) : FOTO_PRODUTO_PLACEHOLDER;
-                    carregarFotosVisiveisVitrine();
-                };
-                if (corSelect && tamanhoSelect) {
-                    const preencherTamanhos = () => {
-                        const cor = cores[Number(corSelect.value)];
-                        const itens = obterTamanhosPorCor(cor);
-                        const disponivel = itens.find(item => Number(item.produto.estoque) > 0) || itens[0];
-                        tamanhoSelect.innerHTML = itens.map(item => {
-                            const label = item.nome || 'Único';
-                            const fora = Number(item.produto.estoque) <= 0;
-                            return `<option value="${escaparHtml(item.produto.id)}" ${String(item.produto.id) === String(disponivel.produto.id) ? 'selected' : ''} ${fora ? 'disabled' : ''}>${escaparHtml(label)}${fora ? ' (Esgotado)' : ''}</option>`;
-                        }).join('');
-                        atualizarProdutoSelecionado(disponivel.produto);
-                    };
-                    corSelect.addEventListener('change', preencherTamanhos);
-                    tamanhoSelect.addEventListener('change', () => {
-                        const produto = todosProdutos.find(p => String(p.id) === String(tamanhoSelect.value));
-                        atualizarProdutoSelecionado(produto);
-                    });
-                }
-                card.querySelector('.product-img-wrapper').addEventListener('click', event =>
-                    abrirGaleriaProduto(event.currentTarget.dataset.productId));
-                card.querySelector('.btn-add-cart').addEventListener('click', event =>
-                    adicionarAoCarrinho(event.currentTarget.dataset.productId));
-            });
-            carregarFotosVisiveisVitrine();
+async function uploadFotoProdutoStorage(blob) {
+    const nomeArquivo = `prod_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
+    const { error } = await _supabase.storage
+        .from('produtos')
+        .upload(nomeArquivo, blob, { contentType: 'image/jpeg', upsert: false });
+
+    if (error) {
+        if (error.message && error.message.toLowerCase().includes('row-level security')) {
+            throw new Error('O Storage recusou o envio por falta de permissão. Configure uma política de INSERT para usuários anônimos (anon) no bucket "produtos".');
         }
+        throw new Error('Não foi possível enviar a foto ao Storage do Supabase. Verifique o bucket "produtos" e as permissões de envio: ' + error.message);
+    }
 
-        function trocarFotoCard(id, passo) {
-            const p = todosProdutos.find(item => String(item.id) === String(id));
-            if (!p) return;
-            const fotos = obterFotosProduto(p);
-            if (fotos.length <= 1) return;
+    const { data } = _supabase.storage.from('produtos').getPublicUrl(nomeArquivo);
+    return data.publicUrl;
+}
 
-            const atual = indiceFotoCard[p.id] || 0;
-            const proximo = (atual + passo + fotos.length) % fotos.length;
-            indiceFotoCard[p.id] = proximo;
+async function mapearComConcorrencia(itens, limite, callback) {
+    const resultados = new Array(itens.length);
+    let proximoIndice = 0;
+    let houveErro = false;
+    let erro;
 
-            const imgEl = document.getElementById(`img-card-${p.id}`);
-            if (imgEl) imgEl.src = fotos[proximo];
-
-            const dotsWrap = document.getElementById(`dots-card-${p.id}`);
-            if (dotsWrap) {
-                dotsWrap.querySelectorAll('.card-gallery-dot').forEach((d, idx) => {
-                    d.classList.toggle('active', idx === proximo);
-                });
-            }
-        }
-
-        async function abrirGaleriaProduto(id) {
-            const p = todosProdutos.find(item => String(item.id) === String(id));
-            if (!p) return;
-
+    const trabalhadores = Array.from({ length: Math.min(limite, itens.length) }, async () => {
+        while (proximoIndice < itens.length && !houveErro) {
+            const indice = proximoIndice++;
             try {
-                await carregarGaleriaProduto(p);
+                resultados[indice] = await callback(itens[indice], indice);
             } catch (err) {
-                console.error('Erro ao carregar galeria do produto:', err);
-                alert('Não foi possível carregar as fotos deste produto. Tente novamente.');
+                if (!houveErro) {
+                    erro = err;
+                    houveErro = true;
+                }
+            }
+        }
+    });
+
+    await Promise.all(trabalhadores);
+    if (houveErro) throw erro;
+    return resultados;
+}
+
+async function adicionarFotosProduto(inputElement) {
+    const arquivos = Array.from(inputElement.files || []);
+    inputElement.value = '';
+    if (arquivos.length === 0) return;
+
+    const vagas = MAX_FOTOS_PRODUTO - fotosProdutoModal.length;
+    if (vagas <= 0) {
+        mostrarMensagem(`Limite máximo de ${MAX_FOTOS_PRODUTO} fotos por produto.`, 'warning');
+        return;
+    }
+
+    const selecionados = arquivos.slice(0, vagas);
+    if (arquivos.length > vagas) {
+        mostrarMensagem(`Apenas ${vagas} foto(s) adicionada(s) (limite de ${MAX_FOTOS_PRODUTO}).`, 'warning');
+    }
+
+    const statusEl = document.getElementById('status-processamento-foto');
+    if (statusEl) {
+        statusEl.style.display = 'block';
+        statusEl.textContent = `Otimizando ${selecionados.length} imagem(ns)...`;
+    }
+
+    try {
+        for (const file of selecionados) {
+            const blobComprimido = await comprimirImagemArquivo(file);
+            const previewUrl = URL.createObjectURL(blobComprimido);
+            fotosProdutoModal.push({ url: previewUrl, blob: blobComprimido });
+        }
+        renderizarGaleriaModalProduto();
+    } catch (err) {
+        mostrarMensagem('Não foi possível processar uma das fotos: ' + err.message, 'error');
+    } finally {
+        if (statusEl) statusEl.style.display = 'none';
+    }
+}
+
+function acionarCamera() { document.getElementById('input-camera').click(); }
+
+async function abrirModalProduto(id) {
+    id = id || null;
+    const form = document.getElementById('form-produto');
+    form.reset();
+
+    fotosProdutoModal.forEach(f => {
+        if (f.url && f.url.startsWith('blob:')) URL.revokeObjectURL(f.url);
+    });
+    fotosProdutoModal = [];
+
+    if (id) {
+        document.getElementById('modal-title').textContent = 'Editar Produto';
+        const p = todosProdutos.find(item => String(item.id) === String(id));
+        if (p) {
+            try {
+                await carregarGaleriaCompletaProduto(p);
+            } catch (err) {
+                console.error('Erro ao carregar fotos do produto para edição:', err);
+                mostrarMensagem('Não foi possível carregar as fotos do produto. Tente novamente.', 'error');
                 return;
             }
-
-            galeriaModalFotos = obterFotosProduto(p);
-            galeriaModalIdx = indiceFotoCard[p.id] || 0;
-            if (galeriaModalIdx >= galeriaModalFotos.length) galeriaModalIdx = 0;
-            const capa = document.getElementById(`img-card-${p.id}`);
-            if (capa) capa.src = galeriaModalFotos[0];
-
-            document.getElementById('galeria-produto-titulo').textContent = p.nome || 'Produto';
-            const temMultiplas = galeriaModalFotos.length > 1;
-            document.getElementById('galeria-btn-prev').style.display = temMultiplas ? 'flex' : 'none';
-            document.getElementById('galeria-btn-next').style.display = temMultiplas ? 'flex' : 'none';
-
-            const thumbsEl = document.getElementById('galeria-produto-thumbs');
-            thumbsEl.innerHTML = temMultiplas
-                ? galeriaModalFotos.map((url, idx) => `<img src="${url}" class="lightbox-thumb ${idx === galeriaModalIdx ? 'active' : ''}" onclick="selecionarFotoModalGaleria(${idx})">`).join('')
-                : '';
-
-            const semEstoque = (p.estoque || 0) <= 0;
-            const precoStr = precoVigente(p).toFixed(2).replace('.', ',');
-            document.getElementById('galeria-produto-acao').innerHTML = semEstoque
-                ? `<button class="btn-add-cart" style="background:#6C757D; margin-top:0;" disabled>Produto Esgotado</button>`
-                : `<button class="btn-add-cart" style="margin-top:0;" onclick="fecharGaleriaProduto(); adicionarAoCarrinho('${p.id}')"><i class="fa-solid fa-cart-plus"></i> Adicionar ao Carrinho — R$ ${precoStr}</button>`;
-
-            atualizarVisorModalGaleria();
-            document.getElementById('modal-galeria-produto').classList.add('active');
+            document.getElementById('form-id').value = p.id;
+            const fotosExistentes = extrairListaFotosProduto(p);
+            fotosProdutoModal = fotosExistentes.map(url => ({ url }));
+            document.getElementById('form-imagem-base64').value = fotosExistentes[0] || '';
+            document.getElementById('form-nome').value = p.modelo || p.nome || '';
+            document.getElementById('form-tamanho').value = p.tamanho || '';
+            document.getElementById('form-cor').value = p.cor || '';
+            document.getElementById('form-sku').value = p.sku || '';
+            document.getElementById('form-preco-custo').value = p.preco_custo != null ? p.preco_custo : 0;
+            document.getElementById('form-preco').value = p.preco || 0;
+            document.getElementById('form-estoque').value = p.estoque || 0;
+            document.getElementById('form-peso').value = p.peso_kg || '';
+            document.getElementById('form-comprimento').value = p.comprimento_cm || '';
+            document.getElementById('form-largura').value = p.largura_cm || '';
+            document.getElementById('form-altura').value = p.altura_cm || '';
         }
+    } else {
+        document.getElementById('modal-title').textContent = 'Novo Produto';
+        document.getElementById('form-id').value = '';
+        document.getElementById('form-imagem-base64').value = '';
+        document.getElementById('form-preco-custo').value = '';
+        document.getElementById('form-tamanho').value = '';
+        document.getElementById('form-cor').value = '';
+    }
 
-        function selecionarFotoModalGaleria(idx) {
-            galeriaModalIdx = idx;
-            atualizarVisorModalGaleria();
+    renderizarGaleriaModalProduto();
+    calcularMargemLucroModal();
+    document.getElementById('modal-produto').classList.add('active');
+}
+
+function fecharModalProduto() {
+    if (salvandoProdutoEmAndamento) return;
+    fotosProdutoModal.forEach(f => {
+        if (f.url && f.url.startsWith('blob:')) URL.revokeObjectURL(f.url);
+    });
+    fotosProdutoModal = [];
+    document.getElementById('modal-produto').classList.remove('active');
+}
+
+async function salvarPrecoCustoOutlet(produtoId, precoCusto, precoVenda) {
+    const margem = precoVenda > 0 ? Number((((precoVenda - precoCusto) / precoVenda) * 100).toFixed(2)) : 0;
+    const { error } = await _supabase
+        .from('outlet_produtos_custos')
+        .insert([{
+            produto_id: String(produtoId),
+            preco_custo: precoCusto,
+            preco_venda_referencia: precoVenda,
+            margem_lucro_percentual: margem
+        }]);
+    if (error) throw error;
+}
+
+async function salvarProduto(e) {
+    e.preventDefault();
+    if (salvandoProdutoEmAndamento) return;
+
+    const btnSalvar = document.getElementById('btn-salvar-produto');
+    const btnCancelar = document.getElementById('btn-cancelar-produto');
+    const statusEl = document.getElementById('status-processamento-foto');
+
+    const id = document.getElementById('form-id').value.trim();
+    const nome = document.getElementById('form-nome').value.trim();
+    const tamanho = document.getElementById('form-tamanho').value.trim();
+    const cor = document.getElementById('form-cor').value.trim();
+    const precoVenda = parseFloat(document.getElementById('form-preco').value);
+    const precoCusto = parseFloat(document.getElementById('form-preco-custo').value) || 0;
+    const estoque = parseInt(document.getElementById('form-estoque').value, 10);
+
+    if (!nome || isNaN(precoVenda) || isNaN(estoque)) {
+        mostrarMensagem('Preencha nome, preço de venda e estoque corretamente.', 'warning');
+        return;
+    }
+
+    salvandoProdutoEmAndamento = true;
+    if (btnSalvar) { btnSalvar.disabled = true; btnSalvar.textContent = 'Salvando...'; }
+    if (btnCancelar) btnCancelar.disabled = true;
+
+    let produtoPrincipalSalvo = false;
+    try {
+        let fotosProcessadas = 0;
+        if (statusEl && fotosProdutoModal.length > 0) {
+            statusEl.style.display = 'block';
+            statusEl.textContent = `Preparando ${fotosProdutoModal.length} foto(s)...`;
         }
-
-        function navegarModalGaleria(passo) {
-            if (galeriaModalFotos.length <= 1) return;
-            galeriaModalIdx = (galeriaModalIdx + passo + galeriaModalFotos.length) % galeriaModalFotos.length;
-            atualizarVisorModalGaleria();
-        }
-
-        function atualizarVisorModalGaleria() {
-            document.getElementById('galeria-produto-principal').src = galeriaModalFotos[galeriaModalIdx];
-            document.querySelectorAll('#galeria-produto-thumbs .lightbox-thumb').forEach((t, idx) => {
-                t.classList.toggle('active', idx === galeriaModalIdx);
-            });
-        }
-
-        function fecharGaleriaProduto() {
-            document.getElementById('modal-galeria-produto').classList.remove('active');
-        }
-
-        function adicionarAoCarrinho(id) {
-            let produto = todosProdutos.find(p => p.id == id);
-            if(!produto) return;
-
-            let itemExistente = carrinho.find(i => i.id == id);
-            if(itemExistente) {
-                if(itemExistente.qtd < produto.estoque) {
-                    itemExistente.qtd++;
+        const urlsFinais = (await mapearComConcorrencia(fotosProdutoModal, 3, async (item) => {
+            let urlFinal = '';
+            if (item.blob) {
+                urlFinal = await uploadFotoProdutoStorage(item.blob);
+            } else if (item.url) {
+                if (item.url.startsWith('data:image/')) {
+                    const resposta = await fetch(item.url);
+                    if (!resposta.ok) throw new Error('Não foi possível carregar uma foto existente para migrá-la.');
+                    const blobComprimido = await comprimirImagemArquivo(await resposta.blob());
+                    urlFinal = await uploadFotoProdutoStorage(blobComprimido);
                 } else {
-                    alert('Quantidade máxima disponível em estoque atingida.');
-                    return;
-                }
-            } else {
-                carrinho.push({ id: produto.id, nome: produto.nome, preco: precoVigente(produto), qtd: 1 });
-            }
-
-            atualizarContadorCarrinho();
-            abrirCarrinho();
-        }
-
-        function atualizarContadorCarrinho() {
-            let totalQtd = carrinho.reduce((acc, item) => acc + item.qtd, 0);
-            document.getElementById('cart-counter').textContent = totalQtd;
-        }
-
-        function abrirCarrinho() {
-            let listaEl = document.getElementById('carrinho-itens-lista');
-            if(carrinho.length === 0) {
-                listaEl.innerHTML = '<p style="text-align:center; color:#888; padding:20px;">O seu carrinho está vazio.</p>';
-                document.getElementById('carrinho-total-geral').textContent = 'R$ 0,00';
-                document.getElementById('modal-carrinho').classList.add('active');
-                return;
-            }
-
-            let totalGeral = 0;
-            listaEl.innerHTML = carrinho.map(item => {
-                let subtotal = item.preco * item.qtd;
-                totalGeral += subtotal;
-                return `
-                    <div class="cart-item-row">
-                        <div>
-                            <strong>${item.nome}</strong><br>
-                            <span style="font-size:0.8rem; color:#666;">R$ ${item.preco.toFixed(2).replace('.',',')} un</span>
-                        </div>
-                        <div style="display:flex; align-items:center; gap:10px;">
-                            <span>Qtd: <strong>${item.qtd}</strong></span>
-                            <span style="font-weight:bold; color:var(--brand-burgundy);">R$ ${subtotal.toFixed(2).replace('.',',')}</span>
-                            <button onclick="removerItemCarrinho('${item.id}')" style="background:none; border:none; color:red; cursor:pointer;"><i class="fa-solid fa-trash"></i></button>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-
-            document.getElementById('carrinho-total-geral').textContent = `R$ ${totalGeral.toFixed(2).replace('.',',')}`;
-            document.getElementById('modal-carrinho').classList.add('active');
-        }
-
-        function fecharCarrinho() {
-            document.getElementById('modal-carrinho').classList.remove('active');
-        }
-
-        function removerItemCarrinho(id) {
-            carrinho = carrinho.filter(i => i.id != id);
-            atualizarContadorCarrinho();
-            abrirCarrinho();
-        }
-
-        let fretesCheckout = [];
-        let freteCheckoutSelecionado = null;
-        const formatarMoeda = valor => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valor);
-
-        async function mensagemErroFuncao(data, error) {
-            if(data && data.error) return data.error;
-            if(error && error.context && typeof error.context.clone === 'function') {
-                try {
-                    const resposta = await error.context.clone().json();
-                    if(resposta && resposta.error) return resposta.error;
-                } catch(parseError) {
-                    console.warn('Não foi possível interpretar o erro retornado pela função:', parseError);
+                    urlFinal = item.url;
                 }
             }
-            return error && error.message ? error.message : 'Erro inesperado na integração.';
-        }
-
-        function iniciarCheckoutMercadoPago() {
-            if(carrinho.length === 0) {
-                alert('O seu carrinho está vazio.');
-                return;
+            fotosProcessadas++;
+            if (statusEl) {
+                statusEl.style.display = 'block';
+                statusEl.textContent = `Processando fotos: ${fotosProcessadas} de ${fotosProdutoModal.length}...`;
             }
-            fretesCheckout = [];
-            freteCheckoutSelecionado = null;
-            document.getElementById('form-checkout').reset();
-            document.getElementById('checkout-opcoes-frete').innerHTML = '';
-            const subtotal = carrinho.reduce((acc, item) => acc + item.preco * item.qtd, 0);
-            document.getElementById('checkout-resumo').textContent = `Subtotal: ${formatarMoeda(subtotal)}`;
-            document.getElementById('checkout-total').textContent = `Total: ${formatarMoeda(subtotal)}`;
-            fecharCarrinho();
-            document.getElementById('modal-checkout').classList.add('active');
-        }
+            return urlFinal;
+        })).filter(Boolean);
 
-        function fecharCheckout() {
-            document.getElementById('modal-checkout').classList.remove('active');
-        }
+        const payload = {
+            imagem_url: urlsFinais[0] || '',
+            imagens_urls: urlsFinais,
+            nome: `${nome}${tamanho ? ` (${tamanho})` : ''}${cor ? ` - ${cor}` : ''}`,
+            modelo: nome,
+            tamanho: tamanho || null,
+            cor: cor || null,
+            sku: document.getElementById('form-sku').value.trim(),
+            preco: precoVenda,
+            estoque,
+            peso_kg: parseFloat(document.getElementById('form-peso').value) || null,
+            comprimento_cm: parseFloat(document.getElementById('form-comprimento').value) || null,
+            largura_cm: parseFloat(document.getElementById('form-largura').value) || null,
+            altura_cm: parseFloat(document.getElementById('form-altura').value) || null
+        };
 
-        function atualizarTotalCheckout() {
-            const subtotal = carrinho.reduce((acc, item) => acc + item.preco * item.qtd, 0);
-            const frete = freteCheckoutSelecionado ? Number(freteCheckoutSelecionado.price) : 0;
-            document.getElementById('checkout-resumo').textContent = `Subtotal: ${formatarMoeda(subtotal)}${freteCheckoutSelecionado ? ` + frete: ${formatarMoeda(frete)}` : ''}`;
-            document.getElementById('checkout-total').textContent = `Total: ${formatarMoeda(subtotal + frete)}`;
-        }
-
-        function invalidarFreteCheckout() {
-            if(fretesCheckout.length === 0) return;
-            fretesCheckout = [];
-            freteCheckoutSelecionado = null;
-            document.getElementById('checkout-opcoes-frete').textContent = 'O CEP foi alterado. Calcule o frete novamente.';
-            atualizarTotalCheckout();
-        }
-
-        async function calcularFreteCheckout() {
-            const cep = document.getElementById('checkout-cep').value.replace(/\D/g, '');
-            const lista = document.getElementById('checkout-opcoes-frete');
-            const botao = document.getElementById('checkout-calcular-frete');
-            if(cep.length !== 8) {
-                alert('Informe um CEP válido com 8 dígitos.');
-                return;
+        let registroSalvo = null;
+        if (id) {
+            const res = await _supabase
+                .from('outlet_produtos')
+                .update(payload)
+                .eq('id', id)
+                .select();
+            if (res.error) throw res.error;
+            if (!res.data || res.data.length === 0) {
+                throw new Error('O banco não confirmou a atualização deste produto (verifique permissões/RLS de outlet_produtos).');
             }
+            registroSalvo = res.data[0];
+        } else {
+            const res = await _supabase
+                .from('outlet_produtos')
+                .insert([payload])
+                .select();
+            if (res.error) throw res.error;
+            if (!res.data || res.data.length === 0) {
+                throw new Error('O banco não confirmou o cadastro do produto (verifique permissões/RLS de outlet_produtos).');
+            }
+            registroSalvo = res.data[0];
+        }
 
-            botao.disabled = true;
-            botao.textContent = 'Consultando fretes...';
-            lista.textContent = '';
-            fretesCheckout = [];
-            freteCheckoutSelecionado = null;
-            atualizarTotalCheckout();
-            try {
-                const { data, error } = await _supabase.functions.invoke('quote-shipping', {
-                    body: {
-                        postal_code: cep,
-                        items: carrinho.map(item => ({ id: item.id, quantity: item.qtd }))
-                    }
-                });
-                if(error) throw new Error(await mensagemErroFuncao(data, error));
-                if(data && data.error) throw new Error(data.error);
-                if(document.getElementById('checkout-cep').value.replace(/\D/g, '') !== cep) {
-                    lista.textContent = 'O CEP foi alterado. Calcule o frete novamente.';
-                    return;
+        fotosProdutoModal.forEach(foto => {
+            if (foto.url && foto.url.startsWith('blob:')) URL.revokeObjectURL(foto.url);
+        });
+        fotosProdutoModal = urlsFinais.map(url => ({ url }));
+        document.getElementById('form-id').value = registroSalvo.id;
+        document.getElementById('form-imagem-base64').value = urlsFinais[0] || '';
+        produtoPrincipalSalvo = true;
+
+        await salvarPrecoCustoOutlet(registroSalvo.id, precoCusto, precoVenda);
+
+        const produtoAtualizado = { ...registroSalvo, preco_custo: precoCusto };
+        const idxExistente = todosProdutos.findIndex(p => String(p.id) === String(registroSalvo.id));
+        if (idxExistente > -1) {
+            todosProdutos[idxExistente] = produtoAtualizado;
+        } else {
+            todosProdutos.unshift(produtoAtualizado);
+        }
+
+        salvandoProdutoEmAndamento = false;
+        fecharModalProduto();
+        filtrarEstoque();
+        renderizarPDV(todosProdutos);
+        renderizarGraficosEstoque();
+        renderizarPromocoes();
+        atualizarAvisoMedidas();
+        mostrarMensagem(`Produto "${registroSalvo.nome}" salvo com sucesso!`);
+    } catch (err) {
+        console.error('Erro ao salvar produto:', err);
+        if (produtoPrincipalSalvo) {
+            mostrarMensagem('Produto salvo, mas o histórico de custo falhou: ' + err.message + '. Tente novamente neste mesmo formulário.', 'error');
+        } else {
+            mostrarMensagem('Erro ao salvar no banco: ' + err.message, 'error');
+        }
+    } finally {
+        salvandoProdutoEmAndamento = false;
+        if (statusEl) statusEl.style.display = 'none';
+        if (btnSalvar) { btnSalvar.disabled = false; btnSalvar.textContent = 'Salvar no Banco'; }
+        if (btnCancelar) btnCancelar.disabled = false;
+    }
+}
+
+function abrirModalCusto() {
+    document.getElementById('form-custo').reset();
+    const dataAtual = new Date().toISOString().slice(0, 7);
+    document.getElementById('custo-mes').value = dataAtual;
+    atualizarLabelTipoCusto();
+    document.getElementById('modal-custo').classList.add('active');
+}
+
+function fecharModalCusto() { document.getElementById('modal-custo').classList.remove('active'); }
+
+function atualizarLabelTipoCusto() {
+    const tipo = document.getElementById('custo-tipo').value;
+    const label = document.getElementById('label-nome-referencia');
+    const input = document.getElementById('custo-nome-manual');
+    if(tipo === 'fornecedor') {
+        label.textContent = 'Nome do Fornecedor:';
+        input.placeholder = 'Ex: Fornecedor João / Empresa ABC';
+    } else {
+        label.textContent = 'Nome da Despesa:';
+        input.placeholder = 'Ex: Água, Luz, Internet, Aluguel';
+    }
+}
+
+function atualizarCardValorAquisicaoEstoque() {
+    const elValor = document.getElementById('estoque-valor-aquisicao');
+    const elResumo = document.getElementById('estoque-resumo-unidades');
+    if (!elValor) return;
+
+    let valorTotalAquisicao = 0;
+    let totalUnidades = 0;
+    let produtosComEstoque = 0;
+
+    todosProdutos.forEach(p => {
+        const qtd = Math.max(0, Number(p.estoque || 0));
+        const custo = Math.max(0, Number(p.preco_custo || 0));
+        if (qtd > 0) {
+            valorTotalAquisicao += qtd * custo;
+            totalUnidades += qtd;
+            produtosComEstoque++;
+        }
+    });
+
+    elValor.textContent = formatarValor(valorTotalAquisicao);
+    if (elResumo) {
+        elResumo.textContent = `${totalUnidades} unidade(s) ativa(s) em ${produtosComEstoque} produto(s) com saldo`;
+    }
+}
+
+function renderizarEstoque(lista) {
+    atualizarCardValorAquisicaoEstoque();
+    const tbody = document.getElementById('erp-table-body');
+    if(!tbody) return;
+    tbody.innerHTML = lista.map(p => {
+        const custo = Number(p.preco_custo || 0);
+        const vendaAtual = precoVigente(p);
+        const margem = vendaAtual > 0 ? ((vendaAtual - custo) / vendaAtual) * 100 : 0;
+        const lucroUnit = vendaAtual - custo;
+
+        let badgeMargemClass = 'status-confirmado';
+        if (custo <= 0 || vendaAtual <= 0) badgeMargemClass = '';
+        else if (margem < 0) badgeMargemClass = 'status-cancelado';
+        else if (margem < 20) badgeMargemClass = 'status-pendente';
+
+        const margemHtml = (custo > 0 && vendaAtual > 0)
+            ? `<span class="badge-status ${badgeMargemClass}" title="Lucro unitário: R$ ${lucroUnit.toFixed(2).replace('.', ',')}">${margem.toFixed(1).replace('.', ',')}%</span><br><small style="font-size:0.72rem; color:#666;">+R$ ${lucroUnit.toFixed(2).replace('.', ',')}</small>`
+            : `<span style="font-size:0.78rem; color:#999;">-</span>`;
+
+        const fotosProd = extrairListaFotosProduto(p);
+        const fotoCapa = p.imagem_url || FOTO_PRODUTO_PLACEHOLDER;
+        const badgeQtdFotos = fotosProd.length > 1
+            ? `<span style="display:block; font-size:0.68rem; color:var(--brand-burgundy); font-weight:700; margin-top:2px;">+${fotosProd.length - 1} foto(s)</span>`
+            : '';
+
+        return `<tr>
+            <td style="text-align:center;"><img src="${fotoCapa}" data-product-image-id="${p.id}" loading="lazy" onerror="this.src='${FOTO_PRODUTO_PLACEHOLDER}'">${badgeQtdFotos}</td>
+            <td style="font-size:0.8rem; color:#666;">${p.sku || '-'}</td>
+            <td style="font-weight:600;">${p.modelo || p.nome}${p.tamanho || p.cor ? `<br><small style="font-weight:400; color:#666;">${[p.tamanho && `Tam. ${p.tamanho}`, p.cor && `Cor: ${p.cor}`].filter(Boolean).join(' · ')}</small>` : ''}${temMedidas(p) ? '' : ' <i class="fa-solid fa-triangle-exclamation" style="color:#C98A00;" title="Faltam peso e medidas para calcular o frete"></i>'}</td>
+            <td style="color:#555;">R$ ${custo.toFixed(2).replace('.', ',')}</td>
+            <td>${emPromocao(p) ? `<span style="text-decoration:line-through; color:#999; font-size:0.75rem;">R$ ${Number(p.preco || 0).toFixed(2).replace('.', ',')}</span><br><strong style="color:var(--success-green);">R$ ${vendaAtual.toFixed(2).replace('.', ',')}</strong>` : `R$ ${Number(p.preco || 0).toFixed(2).replace('.', ',')}`}</td>
+            <td>${margemHtml}</td>
+            <td><strong>${p.estoque || 0} un</strong></td>
+            <td><button class="btn-secundary" onclick="abrirModalProduto('${p.id}')"><i class="fa-solid fa-pen"></i> Editar</button></td>
+        </tr>`;
+    }).join('');
+}
+
+function temMedidas(p) { return Number(p.peso_kg) > 0 && Number(p.comprimento_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.altura_cm) > 0; }
+
+function atualizarAvisoMedidas() {
+    const box = document.getElementById('aviso-frete-medidas');
+    if(!box) return;
+    const faltam = todosProdutos.filter(p => !temMedidas(p)).length;
+    box.style.display = faltam ? 'block' : 'none';
+    box.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> <strong>${faltam} de ${todosProdutos.length} produtos</strong> ainda sem peso e medidas (marcados com o triângulo). Eles não poderão ter frete calculado.`;
+}
+
+function filtrarEstoque() {
+    var termo = document.getElementById('erp-search').value.toLowerCase();
+    var filtrados = todosProdutos.filter(p => [p.nome, p.modelo, p.tamanho, p.cor, p.sku].some(valor => (valor || '').toLowerCase().includes(termo)));
+    renderizarEstoque(filtrados);
+}
+
+async function carregarVendas() {
+    try {
+        var response = await _supabase.from('outlet_vendas').select('*').order('created_at', { ascending: false });
+        if (response.error) throw response.error;
+        todasVendas = response.data || [];
+        renderizarVendas(todasVendas);
+        renderizarGraficosVendas();
+    } catch (err) { console.error(err); }
+}
+
+function renderizarVendas(lista) {
+    const tbody = document.getElementById('erp-vendas-body');
+    
+    let listaConsignasFormatadas = todasConsignacoes.map(c => ({
+        id: 'CONS-' + c.id,
+        cliente_nome: `Consignado: ${c.responsavel}`,
+        cliente_telefone: c.telefone || '',
+        itens: c.itens,
+        total: c.total_estimado,
+        forma_pagamento: c.status.toLowerCase() === 'concluído' ? 'Dinheiro/Acerto' : 'Consignado',
+        status: c.status.toLowerCase() === 'concluído' ? 'Confirmado' : 'Pendente (Consignado)',
+        created_at: c.created_at
+    }));
+
+    let listaGeralUnificada = [...lista, ...listaConsignasFormatadas];
+
+    if(!listaGeralUnificada || listaGeralUnificada.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#888; padding:20px;">Nenhuma venda ou consignação registrada.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = listaGeralUnificada.map(v => {
+        let itensParsed = [];
+        try { itensParsed = typeof v.itens === 'string' ? JSON.parse(v.itens) : v.itens; } catch(e) { itensParsed = []; }
+        
+        let itensStr = Array.isArray(itensParsed) 
+            ? itensParsed.map(it => `${it.qtd || 1}x ${it.nome || 'Produto'} (R$ ${Number(it.preco || 0).toFixed(2)})`).join('<br>') 
+            : 'Detalhes indisponíveis';
+
+        let dataFmt = v.created_at ? new Date(v.created_at).toLocaleString('pt-BR') : '-';
+        let statusAtual = (v.status || 'Pendente').trim();
+        let badgeClass = 'status-pendente';
+        
+        if(statusAtual.toLowerCase().includes('confirmado') || statusAtual.toLowerCase().includes('concluído')) badgeClass = 'status-confirmado';
+        if(statusAtual.toLowerCase().includes('cancelado')) badgeClass = 'status-cancelado';
+
+        let botoesAcao = statusAtual.toLowerCase().includes('pendente') && !String(v.id).startsWith('CONS-')
+            ? `<button class="btn-success" onclick="abrirModalValidar('${v.id}')" style="margin-bottom:4px;">Aprovar</button><br>
+               <button class="btn-danger" onclick="alterarStatusVenda('${v.id}', 'Cancelado')">Cancelar</button>`
+            : '<span style="font-size:0.75rem; color:#666;">Concluído</span>';
+
+        let totalVenda = Number(v.total || v.valor_total || 0).toFixed(2).replace('.', ',');
+
+        return `
+            <tr>
+                <td style="font-size:0.75rem; color:#666;">ID: ${v.id}<br>${dataFmt}</td>
+                <td style="font-weight:600;">${v.cliente_nome || 'Cliente'}<br><span style="font-size:0.75rem; color:#666;">${v.cliente_telefone || ''}</span></td>
+                <td style="font-size:0.8rem;">${itensStr}</td>
+                <td style="font-weight:bold; color:var(--brand-burgundy);">R$ ${totalVenda}</td>
+                <td>${v.forma_pagamento || '-'}</td>
+                <td><span class="badge-status ${badgeClass}">${statusAtual}</span></td>
+                <td>${botoesAcao}</td>
+            </tr>
+        `;
+    }).join('');
+}
+
+async function abrirModalValidar(id) {
+    let venda = todasVendas.find(v => String(v.id) === String(id));
+    if(!venda) return;
+    document.getElementById('validar-venda-id').value = venda.id;
+    
+    let itensParsed = [];
+    try { itensParsed = typeof venda.itens === 'string' ? JSON.parse(venda.itens) : venda.itens; } catch(e) {}
+    let itensStr = Array.isArray(itensParsed) ? itensParsed.map(it => `${it.qtd}x ${it.nome}`).join(', ') : '';
+
+    document.getElementById('validar-detalhes-pedido').innerHTML = `<strong>Cliente:</strong> ${venda.cliente_nome || 'Web'} <br><strong>Itens:</strong> ${itensStr} <br><strong>Total:</strong> R$ ${Number(venda.total || 0).toFixed(2).replace('.',',')}`;
+    document.getElementById('modal-validar-venda').classList.add('active');
+}
+
+function fecharModalValidar() {
+    document.getElementById('modal-validar-venda').classList.remove('active');
+}
+
+async function confirmarVendaLoja() {
+    let id = document.getElementById('validar-venda-id').value;
+    let formaPgto = document.getElementById('validar-forma-pagamento').value;
+    let venda = todasVendas.find(v => String(v.id) === String(id));
+    if(!venda) return;
+
+    try {
+        let itensParsed = [];
+        try { itensParsed = typeof venda.itens === 'string' ? JSON.parse(venda.itens) : venda.itens; } catch(e) {}
+
+        let contagemItens = {};
+        itensParsed.forEach(item => { contagemItens[item.id] = (contagemItens[item.id] || 0) + item.qtd; });
+
+        for (let prodId in contagemItens) {
+            let prodOriginal = todosProdutos.find(p => String(p.id) === String(prodId));
+            if(prodOriginal) {
+                let novoEstoque = Math.max(0, (prodOriginal.estoque || 0) - contagemItens[prodId]);
+                await _supabase.from('outlet_produtos').update({ estoque: novoEstoque }).eq('id', prodId);
+            }
+        }
+
+        await _supabase.from('outlet_vendas').update({
+            status: 'Confirmado',
+            forma_pagamento: formaPgto
+        }).eq('id', id);
+
+        mostrarMensagem('Venda validada com sucesso e estoque atualizado!');
+        fecharModalValidar();
+        await carregarBanco();
+        await carregarVendas();
+    } catch(err) {
+        mostrarMensagem('Erro ao aprovar venda: ' + err.message, 'error');
+    }
+}
+
+async function alterarStatusVenda(id, novoStatus) {
+    try {
+        await _supabase.from('outlet_vendas').update({ status: novoStatus }).eq('id', id);
+        mostrarMensagem(`Pedido alterado para ${novoStatus}.`);
+        await carregarVendas();
+    } catch(err) {
+        mostrarMensagem('Erro ao atualizar status: ' + err.message, 'error');
+    }
+}
+
+function filtrarTabelaVendas() {
+    const termo = document.getElementById('vendas-search').value.toLowerCase();
+    const statusFiltro = document.getElementById('vendas-filtro-status').value;
+
+    let listaConsignasFormatadas = todasConsignacoes.map(c => ({
+        id: 'CONS-' + c.id,
+        cliente_nome: `Consignado: ${c.responsavel}`,
+        cliente_telefone: c.telefone || '',
+        itens: c.itens,
+        total: c.total_estimado,
+        forma_pagamento: c.status.toLowerCase() === 'concluído' ? 'Dinheiro/Acerto' : 'Consignado',
+        status: c.status.toLowerCase() === 'concluído' ? 'Confirmado' : 'Pendente (Consignado)',
+        created_at: c.created_at
+    }));
+
+    let listaGeralUnificada = [...todasVendas, ...listaConsignasFormatadas];
+
+    let filtradas = listaGeralUnificada.filter(v => {
+        let nomeCliente = (v.cliente_nome || '').toLowerCase();
+        let idVenda = String(v.id || '').toLowerCase();
+        let statusVenda = (v.status || 'Pendente').toLowerCase();
+        let pgtoVenda = (v.forma_pagamento || '').toLowerCase();
+
+        let matchTermo = nomeCliente.includes(termo) || idVenda.includes(termo) || pgtoVenda.includes(termo);
+        let matchStatus = statusFiltro === 'todos' || statusVenda.includes(statusFiltro);
+
+        return matchTermo && matchStatus;
+    });
+
+    renderizarVendas(filtradas);
+}
+
+function filtrarCardVendas(tipo) {
+    if(tipo === 'pendente') {
+        document.getElementById('vendas-filtro-status').value = 'pendente';
+    } else {
+        document.getElementById('vendas-filtro-status').value = 'todos';
+    }
+    document.getElementById('vendas-search').value = '';
+    filtrarTabelaVendas();
+}
+
+function renderizarGraficosVendas() {
+    let pagamentosCount = {};
+    let faturamentoTotal = 0;
+    let totalQtd = todasVendas.length + todasConsignacoes.length;
+    let totalPendentes = 0;
+
+    todasVendas.forEach(v => {
+        let pg = v.forma_pagamento || 'A definir';
+        pagamentosCount[pg] = (pagamentosCount[pg] || 0) + 1;
+        let val = Number(v.total || v.valor_total || 0);
+        let st = (v.status || '').toLowerCase();
+        if(!st.includes('cancelado')) { faturamentoTotal += val; }
+        if(st.includes('pendente')) { totalPendentes++; }
+    });
+
+    todasConsignacoes.forEach(c => {
+        let val = Number(c.total_estimado || 0);
+        let st = (c.status || '').toLowerCase();
+        if(st.includes('concluído') || st.includes('acertado')) {
+            faturamentoTotal += val;
+            pagamentosCount['Consignado Acertado'] = (pagamentosCount['Consignado Acertado'] || 0) + 1;
+        } else {
+            totalPendentes++;
+            pagamentosCount['Consignado Pendente'] = (pagamentosCount['Consignado Pendente'] || 0) + 1;
+        }
+    });
+
+    let ticketMedio = totalQtd > 0 ? faturamentoTotal / totalQtd : 0;
+
+    document.getElementById('vendas-total-fat').textContent = `R$ ${faturamentoTotal.toFixed(2).replace('.', ',')}`;
+    document.getElementById('vendas-total-qtd').textContent = totalQtd;
+    document.getElementById('vendas-ticket-medio').textContent = `R$ ${ticketMedio.toFixed(2).replace('.', ',')}`;
+    document.getElementById('vendas-total-pendentes').textContent = totalPendentes;
+
+    const ctxPag = document.getElementById('chartVendasPagamento').getContext('2d');
+    if(chartPagamentoInstance) chartPagamentoInstance.destroy();
+
+    chartPagamentoInstance = new Chart(ctxPag, {
+        type: 'doughnut',
+        data: {
+            labels: Object.keys(pagamentosCount),
+            datasets: [{
+                data: Object.values(pagamentosCount),
+                backgroundColor: ['#7C1826', '#C09A53', '#198754', '#0d6efd', '#ffc107', '#6c757d', '#20c997']
+            }]
+        },
+        options: { 
+            responsive: true, 
+            maintainAspectRatio: false, 
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 10 } } } },
+            onClick: (e, activeEls) => {
+                if(activeEls.length > 0) {
+                    let labelPag = Object.keys(pagamentosCount)[activeEls[0].index];
+                    document.getElementById('vendas-search').value = labelPag;
+                    filtrarTabelaVendas();
                 }
-                fretesCheckout = data && Array.isArray(data.rates) ? data.rates : [];
-                if(fretesCheckout.length === 0) {
-                    lista.textContent = 'Nenhum serviço de entrega disponível para este CEP.';
-                    return;
+            }
+        }
+    });
+
+    let statusCount = { 'Confirmado': 0, 'Pendente': 0, 'Cancelado': 0 };
+    todasVendas.forEach(v => {
+        let st = (v.status || 'Pendente').toLowerCase();
+        if(st.includes('confirmado')) statusCount['Confirmado']++;
+        else if(st.includes('pendente')) statusCount['Pendente']++;
+        else if(st.includes('cancelado')) statusCount['Cancelado']++;
+        else statusCount['Pendente']++;
+    });
+
+    todasConsignacoes.forEach(c => {
+        let st = (c.status || 'Pendente').toLowerCase();
+        if(st.includes('concluído') || st.includes('acertado')) statusCount['Confirmado']++;
+        else statusCount['Pendente']++;
+    });
+
+    const ctxStatus = document.getElementById('chartVendasStatus').getContext('2d');
+    if(chartStatusInstance) chartStatusInstance.destroy();
+
+    chartStatusInstance = new Chart(ctxStatus, {
+        type: 'bar',
+        data: {
+            labels: Object.keys(statusCount),
+            datasets: [{
+                label: 'Qtd de Pedidos',
+                data: Object.values(statusCount),
+                backgroundColor: ['#198754', '#ffc107', '#dc3545']
+            }]
+        },
+        options: { 
+            responsive: true, 
+            maintainAspectRatio: false, 
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }, 
+            plugins: { legend: { display: false } },
+            onClick: (e, activeEls) => {
+                if(activeEls.length > 0) {
+                    let labelStatus = Object.keys(statusCount)[activeEls[0].index].toLowerCase();
+                    document.getElementById('vendas-filtro-status').value = labelStatus;
+                    filtrarTabelaVendas();
                 }
-
-                fretesCheckout.forEach((frete, indice) => {
-                    const label = document.createElement('label');
-                    label.className = 'shipping-rate';
-                    const input = document.createElement('input');
-                    input.type = 'radio';
-                    input.name = 'checkout-frete';
-                    input.value = String(frete.service_id);
-                    input.required = true;
-                    input.addEventListener('change', () => {
-                        freteCheckoutSelecionado = fretesCheckout[indice];
-                        atualizarTotalCheckout();
-                    });
-                    const details = document.createElement('span');
-                    const prazo = Number(frete.delivery_days) > 0 ? ` · até ${Number(frete.delivery_days)} dias úteis` : '';
-                    details.textContent = `${frete.company_name} — ${frete.service_name}: ${formatarMoeda(Number(frete.price))}${prazo}`;
-                    label.append(input, details);
-                    lista.appendChild(label);
-                });
-            } catch(error) {
-                console.error('Erro ao calcular frete:', error);
-                lista.textContent = error.message || 'Não foi possível calcular o frete. Tente novamente.';
-            } finally {
-                botao.disabled = false;
-                botao.textContent = 'Calcular opções de frete';
             }
         }
+    });
+}
 
-        async function finalizarCompraMercadoPago(event) {
-            event.preventDefault();
-            const form = document.getElementById('form-checkout');
-            if(!form.reportValidity()) return;
-            if(!freteCheckoutSelecionado) {
-                alert('Calcule e selecione uma opção de frete antes de continuar.');
-                return;
-            }
+async function carregarCustosDespesas() {
+    try {
+        const { data, error } = await _supabase.from('outlet_custos_despesas').select('*').order('created_at', { ascending: false });
+        if(error) throw error;
+        todosCustos = data || [];
+        renderizarGraficoCustosAno();
+        atualizarCardsResumoCustos();
+        aplicarFiltrosTabelaCustos();
+        atualizarAlertaVencimentos();
+    } catch(err) { console.error(err); }
+}
 
-            const botao = document.getElementById('checkout-pagar');
-            botao.disabled = true;
-            botao.textContent = 'Preparando pagamento...';
-            const customer = {
-                name: document.getElementById('checkout-nome').value.trim(),
-                email: document.getElementById('checkout-email').value.trim(),
-                phone: document.getElementById('checkout-telefone').value,
-                document: document.getElementById('checkout-cpf').value,
-                postal_code: document.getElementById('checkout-cep').value,
-                address: document.getElementById('checkout-endereco').value.trim(),
-                number: document.getElementById('checkout-numero').value.trim(),
-                complement: document.getElementById('checkout-complemento').value.trim(),
-                district: document.getElementById('checkout-bairro').value.trim(),
-                city: document.getElementById('checkout-cidade').value.trim(),
-                state: document.getElementById('checkout-estado').value.trim()
-            };
+function renderizarGraficoCustosAno() {
+    let anosMap = {};
+    todosCustos.forEach(item => {
+        let ano = item.mes_ano ? item.mes_ano.split('-')[0] : '2026';
+        anosMap[ano] = (anosMap[ano] || 0) + Number(item.valor || 0);
+    });
 
-            try {
-                const { data, error } = await _supabase.functions.invoke('create-payment', {
-                    body: {
-                        items: carrinho.map(item => ({ id: item.id, quantity: item.qtd })),
-                        item_subtotal: carrinho.reduce((acc, item) => acc + item.preco * item.qtd, 0),
-                        customer,
-                        shipping_service_id: freteCheckoutSelecionado.service_id,
-                        shipping_price: freteCheckoutSelecionado.price
-                    }
-                });
-                if(error) throw new Error(await mensagemErroFuncao(data, error));
-                if(data && data.error) throw new Error(data.error);
-                if(!data || !data.checkout_url) throw new Error('O Mercado Pago não retornou o link de pagamento.');
-                window.location.assign(data.checkout_url);
-            } catch(error) {
-                console.error('Erro ao iniciar pagamento:', error);
-                alert(error.message || 'Não foi possível iniciar o pagamento. Tente novamente.');
-                botao.disabled = false;
-                botao.textContent = 'Ir para o Mercado Pago';
-            }
+    let anosOrdenados = Object.keys(anosMap).sort();
+    if(anosOrdenados.length === 0) {
+        anosOrdenados = [String(new Date().getFullYear())];
+        anosMap[anosOrdenados[0]] = 0;
+    }
+
+    const ctxAno = document.getElementById('chartCustosAno').getContext('2d');
+    if(chartCustosAnoInstance) chartCustosAnoInstance.destroy();
+
+    chartCustosAnoInstance = new Chart(ctxAno, {
+        type: 'bar',
+        data: {
+            labels: anosOrdenados,
+            datasets: [{
+                label: 'Total de Custos (R$)',
+                data: anosOrdenados.map(a => anosMap[a]),
+                backgroundColor: '#7C1826',
+                borderRadius: 8
+            }]
+        },
+        options: { 
+            responsive: true, 
+            maintainAspectRatio: false, 
+            scales: { y: { beginAtZero: true, ticks: { callback: function(value) { return 'R$ ' + value.toLocaleString('pt-BR'); } } } }, 
+            plugins: { legend: { display: false } } 
         }
+    });
+}
 
-        async function finalizarCompraWhatsApp() {
-            if(carrinho.length === 0) return;
+function atualizarCardsResumoCustos() {
+    const mesFiltro = document.getElementById('filtro-mes-custos').value;
+    let custosFiltradosMes = mesFiltro ? todosCustos.filter(item => item.mes_ano === mesFiltro) : todosCustos;
 
-            let totalGeral = carrinho.reduce((acc, item) => acc + (item.preco * item.qtd), 0);
+    let totalGeral = 0, totalFornecedor = 0, totalOperacional = 0;
+    custosFiltradosMes.forEach(item => {
+        let val = Number(item.valor || 0);
+        totalGeral += val;
+        if(item.tipo === 'fornecedor') totalFornecedor += val;
+        else if(item.tipo === 'operacional') totalOperacional += val;
+    });
 
-            try {
-                const { error } = await _supabase.from('outlet_vendas').insert([{
-                    cliente_nome: 'Cliente Web (WhatsApp)',
-                    itens: JSON.stringify(carrinho),
-                    total: totalGeral,
-                    status: 'Pendente de Validação',
-                    forma_pagamento: 'A definir'
-                }]);
+    document.getElementById('card-total-geral').textContent = `R$ ${totalGeral.toFixed(2).replace('.',',')}`;
+    document.getElementById('card-total-fornecedor').textContent = `R$ ${totalFornecedor.toFixed(2).replace('.',',')}`;
+    document.getElementById('card-total-operacional').textContent = `R$ ${totalOperacional.toFixed(2).replace('.',',')}`;
+}
 
-                if (error) throw error;
+function aplicarFiltrosTabelaCustos() {
+    const mesFiltro = document.getElementById('filtro-mes-custos').value;
+    let filtrados = mesFiltro ? todosCustos.filter(item => item.mes_ano === mesFiltro) : todosCustos;
 
-                let mensagem = `*NOVO PEDIDO - ESPAÇO OUTLET CATÓLICO*\n\nOlá, gostaria de finalizar o seguinte pedido:\n\n`;
-                carrinho.forEach(item => {
-                    mensagem += `▪ ${item.qtd}x ${item.nome} - R$ ${(item.preco * item.qtd).toFixed(2).replace('.',',')}\n`;
-                });
-                mensagem += `\n*Total Geral: R$ ${totalGeral.toFixed(2).replace('.',',')}*`;
+    if(filtroTipoCustoAtual !== 'todos') {
+        filtrados = filtrados.filter(item => item.tipo === filtroTipoCustoAtual);
+    }
 
-                carrinho = [];
-                atualizarContadorCarrinho();
-                fecharCarrinho();
+    const tbody = document.getElementById('erp-custos-body');
+    if(!filtrados || filtrados.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#888; padding:20px;">Nenhum custo registrado para este filtro.</td></tr>';
+        document.getElementById('total-custos-mes').textContent = 'R$ 0,00';
+        return;
+    }
 
-                window.open(`https://api.whatsapp.com/send?phone=5531972478571&text=${encodeURIComponent(mensagem)}`, '_blank');
+    let html = '';
+    let somaFiltro = 0;
+    filtrados.forEach(item => {
+        somaFiltro += Number(item.valor || 0);
+        const badgeTipo = item.tipo === 'fornecedor' ? '<span class="badge-status status-confirmado">Fornecedor</span>' : '<span class="badge-status status-pendente">Operacional</span>';
+        html += `
+            <tr>
+                <td>${badgeTipo}</td>
+                <td style="font-weight:600;">${item.nome_referencia}</td>
+                <td>${item.mes_ano}</td>
+                <td>${celulaVencimento(item)}</td>
+                <td style="color:var(--danger-red); font-weight:bold;">R$ ${Number(item.valor).toFixed(2).replace('.',',')}</td>
+                <td style="font-size:0.85rem; color:#666;">${item.observacao || '-'}</td>
+                <td style="white-space:nowrap;">${(item.data_vencimento && !item.pago) ? `<button class="btn-success" onclick="marcarCustoPago(${item.id})"><i class="fa-solid fa-check"></i> Pago</button> ` : ''}<button class="btn-danger" onclick="excluirCusto(${item.id})"><i class="fa-solid fa-trash"></i> Excluir</button></td>
+            </tr>
+        `;
+    });
+    tbody.innerHTML = html;
+    document.getElementById('total-custos-mes').textContent = `R$ ${somaFiltro.toFixed(2).replace('.',',')}`;
+    atualizarCardsResumoCustos();
+}
 
-            } catch (err) {
-                console.error("Erro ao registrar pedido:", err.message);
-                alert("Houve um erro ao registrar sua compra. Verifique se executou o script SQL da tabela outlet_vendas no Supabase.");
-            }
+async function excluirCusto(id) {
+    if(!confirm('Deseja realmente excluir este custo?')) return;
+    try {
+        await _supabase.from('outlet_custos_despesas').delete().eq('id', id);
+        mostrarMensagem('Custo excluído com sucesso!');
+        carregarCustosDespesas();
+    } catch(err) { mostrarMensagem('Erro ao excluir: ' + err.message, 'error'); }
+}
+
+async function salvarCustoDespesa(e) {
+    e.preventDefault();
+    const payload = {
+        tipo: document.getElementById('custo-tipo').value,
+        nome_referencia: document.getElementById('custo-nome-manual').value,
+        mes_ano: document.getElementById('custo-mes').value,
+        valor: parseFloat(document.getElementById('custo-valor').value),
+        observacao: document.getElementById('custo-obs').value,
+        data_vencimento: document.getElementById('custo-vencimento').value || null,
+        pago: false
+    };
+
+    try {
+        const { error } = await _supabase.from('outlet_custos_despesas').insert([payload]);
+        if(error) throw error;
+        mostrarMensagem('Custo registrado com sucesso!');
+        fecharModalCusto();
+        carregarCustosDespesas();
+    } catch(err) {
+        mostrarMensagem('Erro ao salvar custo. Certifique-se de executar no SQL Editor: ALTER TABLE outlet_custos_despesas DISABLE ROW LEVEL SECURITY;', 'error');
+    }
+}
+
+/* ======= VENCIMENTOS DE FORNECEDORES / LEMBRETES ======= */
+function diasAte(dataISO) {
+    const p = dataISO.split('-').map(Number);
+    const alvo = new Date(p[0], p[1]-1, p[2]);
+    const hoje = new Date(); hoje.setHours(0,0,0,0);
+    return Math.round((alvo - hoje) / 86400000);
+}
+function celulaVencimento(item) {
+    if(!item.data_vencimento) return '-';
+    if(item.pago) return '<span class="badge-status status-confirmado">Pago</span>';
+    const d = diasAte(item.data_vencimento);
+    const cor = d < 0 ? 'var(--danger-red)' : (d <= DIAS_ALERTA_VENCIMENTO ? '#856404' : '#333');
+    const txt = d < 0 ? `vencido há ${-d} dia(s)` : (d === 0 ? 'vence hoje' : `em ${d} dia(s)`);
+    return `<strong style="color:${cor};">${formatarDataBR(item.data_vencimento)}</strong><br><span style="font-size:0.72rem; color:${cor};">${txt}</span>`;
+}
+function atualizarAlertaVencimentos() {
+    const box = document.getElementById('alerta-vencimentos');
+    if(!box) return;
+    const pend = todosCustos.filter(c => c.data_vencimento && !c.pago)
+        .map(c => Object.assign({}, c, { dias: diasAte(c.data_vencimento) }))
+        .filter(c => c.dias <= DIAS_ALERTA_VENCIMENTO)
+        .sort((a, b) => a.dias - b.dias);
+    if(pend.length === 0) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    box.style.display = 'block';
+    box.innerHTML = '<strong><i class="fa-solid fa-bell"></i> Pagamentos próximos do vencimento</strong>' + pend.map(c => {
+        const txt = c.dias < 0 ? `venceu há ${-c.dias} dia(s)` : (c.dias === 0 ? 'vence hoje' : `vence em ${c.dias} dia(s)`);
+        return `<div style="margin-top:8px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;"><span>${c.nome_referencia} — R$ ${Number(c.valor).toFixed(2).replace('.', ',')} — <strong style="color:${c.dias <= 0 ? 'var(--danger-red)' : '#856404'};">${txt}</strong> (${formatarDataBR(c.data_vencimento)})</span><button class="btn-success" onclick="marcarCustoPago(${c.id})">Marcar como pago</button></div>`;
+    }).join('');
+    if(!alertaVencimentoJaAvisado) {
+        alertaVencimentoJaAvisado = true;
+        mostrarMensagem(`${pend.length} pagamento(s) de fornecedor/despesa próximo(s) do vencimento.`, 'warning');
+    }
+}
+async function marcarCustoPago(id) {
+    const { error } = await _supabase.from('outlet_custos_despesas').update({ pago: true }).eq('id', id);
+    if(error) { mostrarMensagem('Erro ao marcar como pago: ' + error.message, 'error'); return; }
+    mostrarMensagem('Pagamento marcado como pago.');
+    carregarCustosDespesas();
+}
+
+/* ======= PROMOÇÕES ======= */
+function renderizarPromocoes() {
+    const tbody = document.getElementById('promo-body');
+    if(!tbody) return;
+    const termo = (document.getElementById('promo-search').value || '').toLowerCase();
+    const lista = todosProdutos.filter(p => (p.nome || '').toLowerCase().includes(termo) || (p.sku || '').toLowerCase().includes(termo));
+    const estiloInput = 'padding:6px; border:1px solid #CCC; border-radius:6px; font-size:0.85rem;';
+    tbody.innerHTML = lista.map(p => {
+        const ativa = emPromocao(p);
+        const encerrada = p.preco_promocional && !ativa;
+        const situacao = ativa ? '<span class="badge-status status-confirmado">Em promoção</span>' : (encerrada ? '<span class="badge-status status-cancelado">Encerrada</span>' : '-');
+        return `<tr>
+            <td style="font-weight:600;">${p.nome}</td>
+            <td>R$ ${Number(p.preco || 0).toFixed(2).replace('.', ',')}</td>
+            <td><input type="number" step="0.01" min="0.01" id="promo-preco-${p.id}" value="${p.preco_promocional || ''}" style="width:110px; ${estiloInput}"></td>
+            <td><input type="date" id="promo-fim-${p.id}" value="${p.promocao_fim || ''}" style="${estiloInput}"></td>
+            <td>${situacao}</td>
+            <td style="white-space:nowrap;"><button class="btn-success" onclick="aplicarPromocao('${p.id}')">Aplicar</button> ${p.preco_promocional ? `<button class="btn-danger" onclick="encerrarPromocao('${p.id}')">Encerrar</button>` : ''}</td>
+        </tr>`;
+    }).join('');
+}
+async function aplicarPromocao(id) {
+    const p = todosProdutos.find(x => String(x.id) === String(id));
+    if(!p) return;
+    const preco = parseFloat(document.getElementById('promo-preco-' + id).value);
+    const fim = document.getElementById('promo-fim-' + id).value;
+    if(!(preco > 0) || !fim) { mostrarMensagem('Informe o preço promocional e a data final.', 'warning'); return; }
+    if(preco >= Number(p.preco)) { mostrarMensagem('O preço promocional precisa ser menor que o preço original.', 'warning'); return; }
+    if(fim < hojeISO()) { mostrarMensagem('A data final não pode estar no passado.', 'warning'); return; }
+    const { error } = await _supabase.from('outlet_produtos').update({ preco_promocional: preco, promocao_fim: fim }).eq('id', id);
+    if(error) { mostrarMensagem('Erro ao salvar promoção: ' + error.message + ' (rode o arquivo atualizacao_banco.sql no Supabase)', 'error'); return; }
+    mostrarMensagem('Promoção aplicada!');
+    await carregarBanco();
+}
+async function encerrarPromocao(id) {
+    if(!confirm('Encerrar esta promoção agora e voltar ao preço original?')) return;
+    const { error } = await _supabase.from('outlet_produtos').update({ preco_promocional: null, promocao_fim: null }).eq('id', id);
+    if(error) { mostrarMensagem('Erro: ' + error.message, 'error'); return; }
+    mostrarMensagem('Promoção encerrada.');
+    await carregarBanco();
+}
+
+/* ======= PLANILHA DE PRODUTOS (nome, peso e medidas) ======= */
+function csvCelula(v) { v = (v === null || v === undefined) ? '' : String(v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+function numParaCsv(v) { return (v === null || v === undefined || v === '') ? '' : String(v).replace('.', ','); }
+function baixarPlanilhaProdutos() {
+    if(todosProdutos.length === 0) { mostrarMensagem('Nenhum produto carregado.', 'warning'); return; }
+    const cab = ['id', 'sku', 'nome', 'modelo', 'tamanho', 'cor', 'preco (so consulta)', 'estoque (so consulta)', 'peso_kg', 'comprimento_cm', 'largura_cm', 'altura_cm'];
+    const linhas = todosProdutos.map(p => [p.id, p.sku, p.nome, p.modelo || '', p.tamanho || '', p.cor || '', numParaCsv(p.preco), p.estoque, numParaCsv(p.peso_kg), numParaCsv(p.comprimento_cm), numParaCsv(p.largura_cm), numParaCsv(p.altura_cm)].map(csvCelula).join(';'));
+    const csv = '\uFEFF' + [cab.join(';')].concat(linhas).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'produtos-outlet-catolico.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    mostrarMensagem('Planilha baixada. Preencha nome, peso e medidas e envie de volta.');
+}
+function lerCsv(texto) {
+    texto = texto.replace(/^\uFEFF/, '');
+    const primeira = texto.split(/\r?\n/)[0] || '';
+    const sep = primeira.indexOf(';') >= 0 ? ';' : ',';
+    const linhas = []; let linha = [], cel = '', aspas = false;
+    for(let i = 0; i < texto.length; i++) {
+        const c = texto[i];
+        if(aspas) {
+            if(c === '"' && texto[i+1] === '"') { cel += '"'; i++; }
+            else if(c === '"') aspas = false;
+            else cel += c;
+        } else if(c === '"') aspas = true;
+        else if(c === sep) { linha.push(cel); cel = ''; }
+        else if(c === '\n' || c === '\r') {
+            if(c === '\r' && texto[i+1] === '\n') i++;
+            linha.push(cel); cel = '';
+            if(linha.some(x => x.trim() !== '')) linhas.push(linha);
+            linha = [];
+        } else cel += c;
+    }
+    linha.push(cel);
+    if(linha.some(x => x.trim() !== '')) linhas.push(linha);
+    return linhas;
+}
+function csvParaNumero(v) {
+    v = String(v || '').trim().replace(/\s/g, '');
+    if(v === '') return null;
+    if(v.indexOf(',') >= 0) v = v.replace(/\./g, '').replace(',', '.');
+    const n = parseFloat(v);
+    return isNaN(n) || n <= 0 ? null : n;
+}
+function importarPlanilhaProdutos(input) {
+    const arq = input.files[0];
+    if(!arq) return;
+    const leitor = new FileReader();
+    leitor.onload = async function(e) {
+        input.value = '';
+        const linhas = lerCsv(e.target.result);
+        if(linhas.length < 2) { mostrarMensagem('Planilha vazia ou em formato inesperado.', 'error'); return; }
+        const cab = linhas[0].map(c => c.trim().toLowerCase());
+        const col = nome => cab.findIndex(c => c.startsWith(nome));
+        const iId = col('id'), iNome = col('nome'), iModelo = col('modelo'), iTamanho = col('tamanho'), iCor = col('cor'), iPeso = col('peso_kg'), iComp = col('comprimento_cm'), iLarg = col('largura_cm'), iAlt = col('altura_cm');
+        if(iId < 0 || iPeso < 0 || iComp < 0 || iLarg < 0 || iAlt < 0) { mostrarMensagem('Use a planilha baixada pelo botão "Baixar planilha" (colunas id, peso_kg, comprimento_cm, largura_cm, altura_cm).', 'error'); return; }
+        const mudancas = [];
+        linhas.slice(1).forEach(l => {
+            const prod = todosProdutos.find(p => String(p.id) === String(l[iId]).trim());
+            if(!prod) return;
+            const novo = {};
+            const nome = iNome >= 0 ? (l[iNome] || '').trim() : '';
+            if(nome && nome !== (prod.nome || '')) novo.nome = nome;
+            const modelo = iModelo >= 0 ? (l[iModelo] || '').trim() : '';
+            if(iModelo >= 0 && modelo !== (prod.modelo || '')) novo.modelo = modelo || null;
+            const tamanho = iTamanho >= 0 ? (l[iTamanho] || '').trim() : '';
+            if(iTamanho >= 0 && tamanho !== (prod.tamanho || '')) novo.tamanho = tamanho || null;
+            const cor = iCor >= 0 ? (l[iCor] || '').trim() : '';
+            if(iCor >= 0 && cor !== (prod.cor || '')) novo.cor = cor || null;
+            [['peso_kg', iPeso], ['comprimento_cm', iComp], ['largura_cm', iLarg], ['altura_cm', iAlt]].forEach(par => {
+                const n = csvParaNumero(l[par[1]]);
+                if(n !== null && n !== Number(prod[par[0]])) novo[par[0]] = n;
+            });
+            if(Object.keys(novo).length) mudancas.push({ id: prod.id, dados: novo });
+        });
+        if(mudancas.length === 0) { mostrarMensagem('Nenhuma alteração encontrada na planilha.', 'warning'); return; }
+        if(!confirm(`${mudancas.length} produto(s) serão atualizados (nome, modelo, tamanho, cor, peso e medidas). Preço e estoque não são alterados. Continuar?`)) return;
+        let erros = 0;
+        for(const m of mudancas) {
+            const { error } = await _supabase.from('outlet_produtos').update(m.dados).eq('id', m.id);
+            if(error) erros++;
         }
-    </script>
-</body>
-</html>
+        await carregarBanco();
+        if(erros) mostrarMensagem(`${mudancas.length - erros} atualizados, ${erros} com erro (confira se rodou o atualizacao_banco.sql).`, 'error');
+        else mostrarMensagem(`${mudancas.length} produto(s) atualizados com sucesso!`);
+    };
+    leitor.readAsText(arq, 'UTF-8');
+}
+
+function filtrarTipoCusto(tipo, cardElement) {
+    filtroTipoCustoAtual = tipo;
+    document.querySelectorAll('#aba-fornecedores .summary-card').forEach(c => c.classList.remove('active-filter'));
+    if(cardElement) cardElement.classList.add('active-filter');
+    aplicarFiltrosTabelaCustos();
+}
+
+console.log('painel.js v9 carregado');

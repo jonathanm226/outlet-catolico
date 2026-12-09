@@ -1,0 +1,75 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Supabase: Login",
+      "type": "process",
+      "command": "supabase",
+      "args": ["login"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Supabase: Vincular projeto Outlet Catolico",
+      "type": "process",
+      "command": "supabase",
+      "args": ["link", "--project-ref", "doecoosuqibzdsyadsyg"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Supabase: Listar migrations remotas",
+      "type": "process",
+      "command": "supabase",
+      "args": ["migration", "list", "--linked"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Supabase: Validar SQL remoto",
+      "type": "process",
+      "command": "supabase",
+      "args": ["db", "lint", "--linked"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Supabase: Publicar manage-integrations",
+      "type": "process",
+      "command": "supabase",
+      "args": ["functions", "deploy", "manage-integrations"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Supabase: Publicar quote-shipping",
+      "type": "process",
+      "command": "supabase",
+      "args": ["functions", "deploy", "quote-shipping"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Supabase: Publicar create-payment",
+      "type": "process",
+      "command": "supabase",
+      "args": ["functions", "deploy", "create-payment"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Supabase: Publicar mercadopago-webhook",
+      "type": "process",
+      "command": "supabase",
+      "args": ["functions", "deploy", "mercadopago-webhook"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Supabase: Publicar melhor-envio-oauth",
+      "type": "process",
+      "command": "supabase",
+      "args": ["functions", "deploy", "melhor-envio-oauth"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Supabase: Publicar create-shipping-label",
+      "type": "process",
+      "command": "supabase",
+      "args": ["functions", "deploy", "create-shipping-label"],
+      "problemMatcher": []
+    }
+  ]
+}

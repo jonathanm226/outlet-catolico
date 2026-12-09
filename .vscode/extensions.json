@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "Supabase.vscode-supabase-extension",
+    "denoland.vscode-deno",
+    "GitHub.vscode-pull-request-github",
+    "mtxr.sqltools",
+    "mtxr.sqltools-driver-pg"
+  ]
+}

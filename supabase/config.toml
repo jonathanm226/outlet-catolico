@@ -1,0 +1,17 @@
+[functions.manage-integrations]
+verify_jwt = false
+
+[functions.quote-shipping]
+verify_jwt = false
+
+[functions.create-payment]
+verify_jwt = false
+
+[functions.mercadopago-webhook]
+verify_jwt = false
+
+[functions.melhor-envio-oauth]
+verify_jwt = false
+
+[functions.create-shipping-label]
+verify_jwt = false

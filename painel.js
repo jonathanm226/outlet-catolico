@@ -498,7 +498,7 @@ async function carregarBanco() {
         const [response, mapaCustos] = await Promise.all([
             _supabase
                 .from('outlet_produtos')
-                .select('id,sku,nome,preco,preco_custo,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
+                .select('id,sku,nome,modelo,tamanho,cor,preco,preco_custo,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
                 .order('id', { ascending: false }),
             carregarMapaCustosOutlet()
         ]);
@@ -514,7 +514,10 @@ async function carregarBanco() {
         atualizarAvisoMedidas();
     } catch (err) {
         console.error('Erro ao carregar produtos do banco:', err);
-        mostrarMensagem('Não foi possível carregar os produtos do banco de dados. Consulte o console para detalhes.', 'error');
+        const migracaoPendente = err.code === '42703' && /modelo|tamanho|cor/i.test(err.message || '');
+        mostrarMensagem(migracaoPendente
+            ? 'Aplique a migração de variantes no Supabase antes de carregar o estoque.'
+            : 'Não foi possível carregar os produtos do banco de dados. Consulte o console para detalhes.', 'error');
     }
 }
 
@@ -1373,7 +1376,9 @@ async function abrirModalProduto(id) {
             const fotosExistentes = extrairListaFotosProduto(p);
             fotosProdutoModal = fotosExistentes.map(url => ({ url }));
             document.getElementById('form-imagem-base64').value = fotosExistentes[0] || '';
-            document.getElementById('form-nome').value = p.nome || '';
+            document.getElementById('form-nome').value = p.modelo || p.nome || '';
+            document.getElementById('form-tamanho').value = p.tamanho || '';
+            document.getElementById('form-cor').value = p.cor || '';
             document.getElementById('form-sku').value = p.sku || '';
             document.getElementById('form-preco-custo').value = p.preco_custo != null ? p.preco_custo : 0;
             document.getElementById('form-preco').value = p.preco || 0;
@@ -1388,6 +1393,8 @@ async function abrirModalProduto(id) {
         document.getElementById('form-id').value = '';
         document.getElementById('form-imagem-base64').value = '';
         document.getElementById('form-preco-custo').value = '';
+        document.getElementById('form-tamanho').value = '';
+        document.getElementById('form-cor').value = '';
     }
 
     renderizarGaleriaModalProduto();
@@ -1427,6 +1434,8 @@ async function salvarProduto(e) {
 
     const id = document.getElementById('form-id').value.trim();
     const nome = document.getElementById('form-nome').value.trim();
+    const tamanho = document.getElementById('form-tamanho').value.trim();
+    const cor = document.getElementById('form-cor').value.trim();
     const precoVenda = parseFloat(document.getElementById('form-preco').value);
     const precoCusto = parseFloat(document.getElementById('form-preco-custo').value) || 0;
     const estoque = parseInt(document.getElementById('form-estoque').value, 10);
@@ -1472,7 +1481,10 @@ async function salvarProduto(e) {
         const payload = {
             imagem_url: urlsFinais[0] || '',
             imagens_urls: urlsFinais,
-            nome,
+            nome: `${nome}${tamanho ? ` (${tamanho})` : ''}${cor ? ` - ${cor}` : ''}`,
+            modelo: nome,
+            tamanho: tamanho || null,
+            cor: cor || null,
             sku: document.getElementById('form-sku').value.trim(),
             preco: precoVenda,
             estoque,
@@ -1623,7 +1635,7 @@ function renderizarEstoque(lista) {
         return `<tr>
             <td style="text-align:center;"><img src="${fotoCapa}" data-product-image-id="${p.id}" loading="lazy" onerror="this.src='${FOTO_PRODUTO_PLACEHOLDER}'">${badgeQtdFotos}</td>
             <td style="font-size:0.8rem; color:#666;">${p.sku || '-'}</td>
-            <td style="font-weight:600;">${p.nome}${temMedidas(p) ? '' : ' <i class="fa-solid fa-triangle-exclamation" style="color:#C98A00;" title="Faltam peso e medidas para calcular o frete"></i>'}</td>
+            <td style="font-weight:600;">${p.modelo || p.nome}${p.tamanho || p.cor ? `<br><small style="font-weight:400; color:#666;">${[p.tamanho && `Tam. ${p.tamanho}`, p.cor && `Cor: ${p.cor}`].filter(Boolean).join(' · ')}</small>` : ''}${temMedidas(p) ? '' : ' <i class="fa-solid fa-triangle-exclamation" style="color:#C98A00;" title="Faltam peso e medidas para calcular o frete"></i>'}</td>
             <td style="color:#555;">R$ ${custo.toFixed(2).replace('.', ',')}</td>
             <td>${emPromocao(p) ? `<span style="text-decoration:line-through; color:#999; font-size:0.75rem;">R$ ${Number(p.preco || 0).toFixed(2).replace('.', ',')}</span><br><strong style="color:var(--success-green);">R$ ${vendaAtual.toFixed(2).replace('.', ',')}</strong>` : `R$ ${Number(p.preco || 0).toFixed(2).replace('.', ',')}`}</td>
             <td>${margemHtml}</td>
@@ -1645,7 +1657,7 @@ function atualizarAvisoMedidas() {
 
 function filtrarEstoque() {
     var termo = document.getElementById('erp-search').value.toLowerCase();
-    var filtrados = todosProdutos.filter(p => (p.nome || '').toLowerCase().includes(termo) || (p.sku || '').toLowerCase().includes(termo));
+    var filtrados = todosProdutos.filter(p => [p.nome, p.modelo, p.tamanho, p.cor, p.sku].some(valor => (valor || '').toLowerCase().includes(termo)));
     renderizarEstoque(filtrados);
 }
 
@@ -2145,8 +2157,8 @@ function csvCelula(v) { v = (v === null || v === undefined) ? '' : String(v); re
 function numParaCsv(v) { return (v === null || v === undefined || v === '') ? '' : String(v).replace('.', ','); }
 function baixarPlanilhaProdutos() {
     if(todosProdutos.length === 0) { mostrarMensagem('Nenhum produto carregado.', 'warning'); return; }
-    const cab = ['id', 'sku', 'nome', 'preco (so consulta)', 'estoque (so consulta)', 'peso_kg', 'comprimento_cm', 'largura_cm', 'altura_cm'];
-    const linhas = todosProdutos.map(p => [p.id, p.sku, p.nome, numParaCsv(p.preco), p.estoque, numParaCsv(p.peso_kg), numParaCsv(p.comprimento_cm), numParaCsv(p.largura_cm), numParaCsv(p.altura_cm)].map(csvCelula).join(';'));
+    const cab = ['id', 'sku', 'nome', 'modelo', 'tamanho', 'cor', 'preco (so consulta)', 'estoque (so consulta)', 'peso_kg', 'comprimento_cm', 'largura_cm', 'altura_cm'];
+    const linhas = todosProdutos.map(p => [p.id, p.sku, p.nome, p.modelo || '', p.tamanho || '', p.cor || '', numParaCsv(p.preco), p.estoque, numParaCsv(p.peso_kg), numParaCsv(p.comprimento_cm), numParaCsv(p.largura_cm), numParaCsv(p.altura_cm)].map(csvCelula).join(';'));
     const csv = '\uFEFF' + [cab.join(';')].concat(linhas).join('\r\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -2196,7 +2208,7 @@ function importarPlanilhaProdutos(input) {
         if(linhas.length < 2) { mostrarMensagem('Planilha vazia ou em formato inesperado.', 'error'); return; }
         const cab = linhas[0].map(c => c.trim().toLowerCase());
         const col = nome => cab.findIndex(c => c.startsWith(nome));
-        const iId = col('id'), iNome = col('nome'), iPeso = col('peso_kg'), iComp = col('comprimento_cm'), iLarg = col('largura_cm'), iAlt = col('altura_cm');
+        const iId = col('id'), iNome = col('nome'), iModelo = col('modelo'), iTamanho = col('tamanho'), iCor = col('cor'), iPeso = col('peso_kg'), iComp = col('comprimento_cm'), iLarg = col('largura_cm'), iAlt = col('altura_cm');
         if(iId < 0 || iPeso < 0 || iComp < 0 || iLarg < 0 || iAlt < 0) { mostrarMensagem('Use a planilha baixada pelo botão "Baixar planilha" (colunas id, peso_kg, comprimento_cm, largura_cm, altura_cm).', 'error'); return; }
         const mudancas = [];
         linhas.slice(1).forEach(l => {
@@ -2205,6 +2217,12 @@ function importarPlanilhaProdutos(input) {
             const novo = {};
             const nome = iNome >= 0 ? (l[iNome] || '').trim() : '';
             if(nome && nome !== (prod.nome || '')) novo.nome = nome;
+            const modelo = iModelo >= 0 ? (l[iModelo] || '').trim() : '';
+            if(iModelo >= 0 && modelo !== (prod.modelo || '')) novo.modelo = modelo || null;
+            const tamanho = iTamanho >= 0 ? (l[iTamanho] || '').trim() : '';
+            if(iTamanho >= 0 && tamanho !== (prod.tamanho || '')) novo.tamanho = tamanho || null;
+            const cor = iCor >= 0 ? (l[iCor] || '').trim() : '';
+            if(iCor >= 0 && cor !== (prod.cor || '')) novo.cor = cor || null;
             [['peso_kg', iPeso], ['comprimento_cm', iComp], ['largura_cm', iLarg], ['altura_cm', iAlt]].forEach(par => {
                 const n = csvParaNumero(l[par[1]]);
                 if(n !== null && n !== Number(prod[par[0]])) novo[par[0]] = n;
@@ -2212,7 +2230,7 @@ function importarPlanilhaProdutos(input) {
             if(Object.keys(novo).length) mudancas.push({ id: prod.id, dados: novo });
         });
         if(mudancas.length === 0) { mostrarMensagem('Nenhuma alteração encontrada na planilha.', 'warning'); return; }
-        if(!confirm(`${mudancas.length} produto(s) serão atualizados (nome, peso e medidas). Preço e estoque não são alterados. Continuar?`)) return;
+        if(!confirm(`${mudancas.length} produto(s) serão atualizados (nome, modelo, tamanho, cor, peso e medidas). Preço e estoque não são alterados. Continuar?`)) return;
         let erros = 0;
         for(const m of mudancas) {
             const { error } = await _supabase.from('outlet_produtos').update(m.dados).eq('id', m.id);

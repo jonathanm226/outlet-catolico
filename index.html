@@ -30,13 +30,31 @@
         .ambient-particle { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: rgba(192,154,83,.42); box-shadow: 0 0 12px rgba(192,154,83,.38); animation: particleDrift var(--duration, 18s) ease-in-out infinite alternate; opacity: var(--opacity, .45); }
         @keyframes particleDrift { from { transform: translate3d(0, 18px, 0); } to { transform: translate3d(var(--drift, 24px), -55px, 0); } }
 
-        header { position: relative; z-index: 40; background: linear-gradient(135deg, #781827 0%, #5A111C 58%, #421019 100%); color: #FFF; padding: 15px 40px 0 40px; box-shadow: 0 10px 28px rgba(73,12,22,.18); border-bottom: 1px solid rgba(192,154,83,.42); }
+        header { position: relative; z-index: 40; background: linear-gradient(135deg, #781827 0%, #5A111C 58%, #421019 100%); color: #FFF; padding: 14px 40px 0 40px; box-shadow: 0 10px 28px rgba(73,12,22,.18); border-bottom: 1px solid rgba(192,154,83,.42); }
         header::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,223,153,.8), transparent); }
-        .header-top { display: flex; justify-content: space-between; align-items: center; padding-bottom: 15px; }
-        .header-icons { font-size: 1.3rem; color: var(--brand-gold); cursor: pointer; display: flex; gap: 20px; align-items: center; }
+        .header-top { display: flex; justify-content: space-between; align-items: center; padding-bottom: 16px; }
+        .header-icons { font-size: 1.3rem; color: var(--brand-gold); cursor: pointer; display: flex; gap: 20px; align-items: center; min-width: 48px; }
+        .header-icons:last-child { justify-content: flex-end; }
         
-        .logo-container { display: flex; align-items: center; justify-content: center; cursor: pointer; }
-        .logo-container img { display: block; width: 84px; height: 84px; object-fit: contain; }
+        .logo-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            width: 250px;
+            height: 136px;
+            background: #F4F1EC;
+            border-radius: 14px;
+            border: 1.5px solid rgba(192, 154, 83, 0.85);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+            overflow: hidden;
+            transition: transform 0.25s ease, box-shadow 0.25s ease;
+        }
+        .logo-container:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+        }
+        .logo-container img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
         .logo-container i, .logo-container h1 { display: none; }
         
         .cart-icon-wrapper { position: relative; cursor: pointer; }
@@ -145,6 +163,9 @@
         .card-gallery-dot.active { background: var(--brand-gold); transform: scale(1.2); }
 
         .product-info { padding: 15px; display: flex; flex-direction: column; flex-grow: 1; justify-content: space-between; }
+        .variant-description { font-size: 0.78rem; color: #666; line-height: 1.4; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .btn-ver-detalhes-card { background: none; border: none; color: var(--brand-text-brown); font-size: 0.74rem; font-weight: 700; cursor: pointer; padding: 0; margin-bottom: 8px; display: inline-flex; align-items: center; gap: 4px; text-decoration: underline; }
+        .btn-ver-detalhes-card:hover { color: var(--brand-burgundy); }
         .variant-selectors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
         .variant-selectors label { display: block; color: #666; font-size: 0.72rem; font-weight: 700; margin-bottom: 4px; }
         .variant-selectors select { width: 100%; padding: 8px; border: 1px solid #CCC; border-radius: 6px; background: #FFF; font-size: 0.82rem; }
@@ -163,6 +184,7 @@
         .lightbox-thumbs { display: flex; gap: 8px; overflow-x: auto; margin-top: 10px; padding-bottom: 4px; justify-content: center; }
         .lightbox-thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 2px solid transparent; cursor: pointer; opacity: 0.7; }
         .lightbox-thumb.active { border-color: var(--brand-burgundy); opacity: 1; }
+        .galeria-descricao-box { margin-top: 12px; padding: 12px 14px; background: #FBF9F5; border: 1px solid rgba(192,154,83,0.35); border-radius: 8px; font-size: 0.86rem; color: #444; line-height: 1.55; white-space: pre-line; }
 
         /* Modal do Carrinho / Conferência */
         .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 2000; align-items: center; justify-content: center; padding: 15px; }
@@ -202,8 +224,9 @@
             .store-filters { flex-direction: column; min-width: 0; }
             .filter-input, .filter-select { width: 100%; min-width: 0; }
             .category-bar, .category-subbar { max-width: 100vw; }
-            header { padding-left: 18px; padding-right: 18px; }
-            .header-top { gap: 12px; }
+            header { padding-left: 16px; padding-right: 16px; }
+            .header-top { gap: 10px; }
+            .logo-container { width: 196px; height: 108px; border-radius: 12px; }
             .logo-container h1 { font-size: 1rem; }
             .product-grid { grid-template-columns: 1fr; }
         }
@@ -225,9 +248,8 @@
     <header>
         <div class="header-top">
             <div class="header-icons" onclick="rolarParaVitrine()"><i class="fa-solid fa-magnifying-glass"></i></div>
-            <div class="logo-container" onclick="navegar('inicio')">
-                <img src="logo-header.png" alt="Espaço Outlet Católico">
-
+            <div class="logo-container" onclick="navegar('inicio')" title="Espaço Outlet Católico">
+                <img src="Fundo 05.png" alt="Espaço Outlet Católico">
             </div>
             <div class="header-icons">
                 <div class="cart-icon-wrapper" onclick="abrirCarrinho()">
@@ -344,6 +366,7 @@
                 <button type="button" id="galeria-btn-next" class="card-gallery-nav card-gallery-next" style="width:36px; height:36px;" onclick="navegarModalGaleria(1)"><i class="fa-solid fa-chevron-right"></i></button>
             </div>
             <div id="galeria-produto-thumbs" class="lightbox-thumbs"></div>
+            <div id="galeria-produto-descricao" class="galeria-descricao-box" style="display:none;"></div>
             <div id="galeria-produto-acao" style="margin-top:15px;"></div>
         </div>
     </div>
@@ -801,7 +824,7 @@
             if (p._galeriaCarregada) return;
             const { data, error } = await _supabase
                 .from('outlet_produtos')
-                .select('imagem_url,imagens_urls')
+                .select('imagem_url,imagens_urls,descricao')
                 .eq('id', p.id)
                 .maybeSingle();
             if (error) throw error;
@@ -835,16 +858,16 @@
             try {
                 const { data, error } = await _supabase
                     .from('outlet_produtos')
-                    .select('id,sku,nome,modelo,tamanho,cor,categorias,preco,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
+                    .select('id,sku,nome,modelo,tamanho,cor,categorias,descricao,preco,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
                     .order('id', { ascending: false });
                 if (error) throw error;
                 todosProdutos = data || [];
                 filtrarVitrine();
             } catch (err) {
                 console.error("Erro ao carregar produtos do banco:", err);
-                const migracaoPendente = err.code === '42703' && /modelo|tamanho|cor|categorias/i.test(err.message || '');
+                const migracaoPendente = err.code === '42703' && /modelo|tamanho|cor|categorias|descricao/i.test(err.message || '');
                 const mensagem = migracaoPendente
-                    ? 'Aplique as migrations de variantes e categorias no Supabase antes de carregar o catálogo.'
+                    ? 'Aplique as migrations de variantes, categorias e descrição no Supabase antes de carregar o catálogo.'
                     : 'Não foi possível carregar os produtos do banco de dados. Atualize a página ou verifique a conexão.';
                 document.getElementById('resultado-count').textContent = migracaoPendente
                     ? 'Atualização do banco necessária.'
@@ -1031,6 +1054,7 @@
                 const produtoInicial = selecionadoInicial ? selecionadoInicial.produto : varianteInicial;
                 const preco = precoVigente(produtoInicial).toFixed(2).replace('.', ',');
                 const promo = emPromocao(produtoInicial);
+                const descInicial = (produtoInicial.descricao || '').trim();
                 const optionsCores = cores.map((cor, i) => {
                     const esgotada = cor.produtos.every(p => Number(p.estoque) <= 0);
                     const rotulo = cor.nome || 'Padrão';
@@ -1052,7 +1076,9 @@
                         <div class="product-info">
                             <div>
                                 <p class="variant-sku" style="font-size:0.75rem; color:#999; margin-bottom:4px;">SKU: ${escaparHtml(produtoInicial.sku || '-')}</p>
-                                <h4 style="font-size:0.95rem; margin-bottom:10px;">${escaparHtml(grupo.modelo)}</h4>
+                                <h4 style="font-size:0.95rem; margin-bottom:8px;">${escaparHtml(grupo.modelo)}</h4>
+                                <p class="variant-description" style="${descInicial ? '' : 'display:none;'}">${escaparHtml(descInicial)}</p>
+                                <button type="button" class="btn-ver-detalhes-card" data-product-id="${identificadorImagem}" style="${descInicial ? '' : 'display:none;'}"><i class="fa-solid fa-circle-info"></i> Ver medidas e detalhes</button>
                                 ${temOpcoes ? `
                                     <div class="variant-selectors">
                                         <div>
@@ -1088,8 +1114,19 @@
                     if (!produto) return;
                     const esgotado = Number(produto.estoque) <= 0;
                     const promocao = emPromocao(produto);
+                    const descricao = (produto.descricao || '').trim();
                     card.dataset.selectedProductId = produto.id;
                     card.querySelector('.variant-sku').textContent = `SKU: ${produto.sku || '-'}`;
+                    const descEl = card.querySelector('.variant-description');
+                    const btnDetalhes = card.querySelector('.btn-ver-detalhes-card');
+                    if (descEl) {
+                        descEl.textContent = descricao;
+                        descEl.style.display = descricao ? '' : 'none';
+                    }
+                    if (btnDetalhes) {
+                        btnDetalhes.dataset.productId = produto.id;
+                        btnDetalhes.style.display = descricao ? '' : 'none';
+                    }
                     card.querySelector('.variant-price').textContent = `R$ ${precoVigente(produto).toFixed(2).replace('.', ',')}`;
                     const precoOriginal = card.querySelector('.variant-price-original');
                     precoOriginal.textContent = `R$ ${Number(produto.preco || 0).toFixed(2).replace('.', ',')}`;
@@ -1135,6 +1172,11 @@
                 }
                 card.querySelector('.product-img-wrapper').addEventListener('click', event =>
                     abrirGaleriaProduto(event.currentTarget.dataset.productId));
+                const btnDetalhesCard = card.querySelector('.btn-ver-detalhes-card');
+                if (btnDetalhesCard) {
+                    btnDetalhesCard.addEventListener('click', event =>
+                        abrirGaleriaProduto(event.currentTarget.dataset.productId));
+                }
                 card.querySelector('.btn-add-cart').addEventListener('click', event =>
                     adicionarAoCarrinho(event.currentTarget.dataset.productId));
             });
@@ -1153,7 +1195,7 @@
                 && inputTermo.trim() === ''
                 && ordem === 'relevancia';
 
-            let filtrados = todosProdutos.filter(p => [p.nome, p.modelo, p.tamanho, p.cor, p.sku]
+            let filtrados = todosProdutos.filter(p => [p.nome, p.modelo, p.tamanho, p.cor, p.sku, p.descricao]
                 .some(valor => (valor || '').toLowerCase().includes(termo)));
 
             if (categoriaAtual !== '') {
@@ -1273,6 +1315,18 @@
             thumbsEl.innerHTML = temMultiplas
                 ? galeriaModalFotos.map((url, idx) => `<img src="${url}" class="lightbox-thumb ${idx === galeriaModalIdx ? 'active' : ''}" onclick="selecionarFotoModalGaleria(${idx})">`).join('')
                 : '';
+
+            const descBox = document.getElementById('galeria-produto-descricao');
+            const detalhes = [];
+            if (p.cor) detalhes.push(`Cor: ${p.cor}`);
+            if (p.tamanho) detalhes.push(`Tamanho: ${p.tamanho}`);
+            const textoDesc = [detalhes.join(' | '), (p.descricao || '').trim()].filter(Boolean).join('\n');
+            if (textoDesc) {
+                descBox.textContent = textoDesc;
+                descBox.style.display = 'block';
+            } else {
+                descBox.style.display = 'none';
+            }
 
             const semEstoque = (p.estoque || 0) <= 0;
             const precoStr = precoVigente(p).toFixed(2).replace('.', ',');

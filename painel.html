@@ -46,6 +46,7 @@
         .btn-secundary:disabled { opacity: 0.6; cursor: not-allowed; }
         .btn-success { background: var(--success-green); color: #FFF; padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 0.8rem; }
         .btn-danger { background: var(--danger-red); color: #FFF; padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 0.8rem; }
+        .btn-danger:hover { background: #BB2D3B; }
         
         .table-erp { width: 100%; border-collapse: collapse; margin-top: 15px; }
         .table-erp th, .table-erp td { padding: 12px; text-align: left; border-bottom: 1px solid var(--border-color); font-size: 0.88rem; }
@@ -81,7 +82,8 @@
         .modal-content { background: #FFF; padding: 25px; border-radius: 12px; width: 100%; max-width: 600px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); max-height: 90vh; overflow-y: auto; }
         .form-group { margin-bottom: 12px; }
         .form-group label { display: block; font-size: 0.8rem; font-weight: 700; margin-bottom: 4px; color: #555; }
-        .form-group input, .form-group select { width: 100%; padding: 10px; border: 1px solid #CCC; border-radius: 6px; font-family: 'Montserrat'; font-size: 0.9rem;}
+        .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 10px; border: 1px solid #CCC; border-radius: 6px; font-family: 'Montserrat'; font-size: 0.9rem;}
+        .form-group textarea { resize: vertical; min-height: 78px; line-height: 1.45; }
         .product-category-fieldset { border: 1px solid #CCC; border-radius: 8px; padding: 10px; margin: 0 0 12px; }
         .product-category-fieldset legend { padding: 0 5px; font-size: 0.82rem; font-weight: 700; color: #555; }
         .product-category-help { display: block; color: #777; font-size: 0.76rem; margin-bottom: 8px; }
@@ -494,6 +496,11 @@
                     </div>
                 </div>
 
+                <div class="form-group">
+                    <label for="form-descricao">Descrição do Produto (Tamanho, Medidas, Material e Detalhes)</label>
+                    <textarea id="form-descricao" rows="3" placeholder="Ex: Corrente de 60 cm, pingente 1,5 cm x 1,0 cm, acabamento dourado, acompanha caixinha..."></textarea>
+                </div>
+
                 <fieldset class="product-category-fieldset">
                     <legend>Categorias do produto *</legend>
                     <small class="product-category-help">Selecione uma ou mais categorias e subcategorias. Para pulseiras unissex, marque Masculina e Feminina.</small>
@@ -540,7 +547,10 @@
                     </div>
                 </div>
 
-                <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 15px;">
+                <div style="display: flex; gap: 10px; justify-content: flex-end; align-items: center; margin-top: 15px; flex-wrap: wrap;">
+                    <button type="button" class="btn-danger" id="btn-excluir-produto" style="display:none; margin-right:auto; padding: 10px 16px; font-size: 0.85rem;" onclick="excluirProdutoAtual()">
+                        <i class="fa-solid fa-trash"></i> Excluir Produto
+                    </button>
                     <button type="button" class="btn-secundary" id="btn-cancelar-produto" onclick="fecharModalProduto()">Cancelar</button>
                     <button type="submit" class="btn-primary" id="btn-salvar-produto">Salvar no Banco</button>
                 </div>
@@ -751,5 +761,177 @@
     </footer>
 
     <script src="painel.js?v=10"></script>
+    <script>
+        (function () {
+            function notificarPainel(mensagem, tipo) {
+                if (typeof mostrarToast === 'function') {
+                    mostrarToast(mensagem, tipo || 'success');
+                } else {
+                    alert(mensagem);
+                }
+            }
+
+            async function preencherDescricaoModal() {
+                const idEl = document.getElementById('form-id');
+                const descEl = document.getElementById('form-descricao');
+                const btnExcluir = document.getElementById('btn-excluir-produto');
+                if (!idEl || !descEl || !btnExcluir) return;
+
+                const id = idEl.value.trim();
+                if (!id) {
+                    descEl.value = '';
+                    btnExcluir.style.display = 'none';
+                    return;
+                }
+
+                btnExcluir.style.display = 'inline-flex';
+                btnExcluir.style.alignItems = 'center';
+                btnExcluir.style.gap = '6px';
+
+                if (typeof todosProdutos !== 'undefined' && Array.isArray(todosProdutos)) {
+                    const existente = todosProdutos.find(p => String(p.id) === String(id));
+                    if (existente && existente.descricao !== undefined) {
+                        descEl.value = existente.descricao || '';
+                        return;
+                    }
+                }
+
+                if (typeof _supabase !== 'undefined') {
+                    const { data } = await _supabase
+                        .from('outlet_produtos')
+                        .select('descricao')
+                        .eq('id', id)
+                        .maybeSingle();
+                    if (data && document.getElementById('form-id').value.trim() === id) {
+                        descEl.value = data.descricao || '';
+                    }
+                }
+            }
+
+            const modalProduto = document.getElementById('modal-produto');
+            if (modalProduto) {
+                const modalObserver = new MutationObserver(() => {
+                    if (modalProduto.classList.contains('active')) {
+                        setTimeout(preencherDescricaoModal, 0);
+                    }
+                });
+                modalObserver.observe(modalProduto, { attributes: true, attributeFilter: ['class'] });
+            }
+
+            const formProduto = document.getElementById('form-produto');
+            if (formProduto) {
+                formProduto.addEventListener('submit', () => {
+                    const idSalvo = document.getElementById('form-id').value.trim();
+                    const nomeSalvo = document.getElementById('form-nome').value.trim();
+                    const skuSalvo = document.getElementById('form-sku').value.trim();
+                    const descricaoSalva = document.getElementById('form-descricao').value.trim() || null;
+
+                    setTimeout(async () => {
+                        if (typeof _supabase === 'undefined') return;
+                        try {
+                            if (idSalvo) {
+                                await _supabase
+                                    .from('outlet_produtos')
+                                    .update({ descricao: descricaoSalva })
+                                    .eq('id', idSalvo);
+                                if (typeof todosProdutos !== 'undefined' && Array.isArray(todosProdutos)) {
+                                    const item = todosProdutos.find(p => String(p.id) === String(idSalvo));
+                                    if (item) item.descricao = descricaoSalva;
+                                }
+                            } else if (nomeSalvo) {
+                                let query = _supabase
+                                    .from('outlet_produtos')
+                                    .select('id')
+                                    .eq('nome', nomeSalvo)
+                                    .order('id', { ascending: false })
+                                    .limit(1);
+                                if (skuSalvo) query = query.eq('sku', skuSalvo);
+                                const { data } = await query.maybeSingle();
+                                if (data && data.id) {
+                                    await _supabase
+                                        .from('outlet_produtos')
+                                        .update({ descricao: descricaoSalva })
+                                        .eq('id', data.id);
+                                }
+                            }
+                        } catch (err) {
+                            console.error('Erro ao salvar descrição do produto:', err);
+                        }
+                    }, 900);
+                });
+            }
+
+            window.excluirProduto = async function (id, nomeProduto) {
+                if (!id || typeof _supabase === 'undefined') return;
+                const rotulo = nomeProduto ? `"${nomeProduto}"` : 'este produto';
+                if (!confirm(`Deseja realmente excluir ${rotulo} permanentemente da loja? Esta ação não pode ser desfeita.`)) {
+                    return;
+                }
+
+                try {
+                    const { error } = await _supabase
+                        .from('outlet_produtos')
+                        .delete()
+                        .eq('id', id);
+
+                    if (error) {
+                        if (error.code === '23503') {
+                            notificarPainel('Não é possível excluir este produto porque há pedidos vinculados a ele. Zere o estoque para retirá-lo da vitrine.', 'warning');
+                        } else {
+                            throw error;
+                        }
+                        return;
+                    }
+
+                    if (typeof fecharModalProduto === 'function') fecharModalProduto();
+                    notificarPainel('Produto excluído com sucesso!', 'success');
+
+                    if (typeof carregarProdutosERP === 'function') {
+                        await carregarProdutosERP();
+                    } else if (typeof carregarProdutos === 'function') {
+                        await carregarProdutos();
+                    } else {
+                        location.reload();
+                    }
+                } catch (err) {
+                    console.error('Erro ao excluir produto:', err);
+                    notificarPainel('Erro ao excluir produto: ' + (err.message || 'tente novamente.'), 'error');
+                }
+            };
+
+            window.excluirProdutoAtual = function () {
+                const id = document.getElementById('form-id').value.trim();
+                const nome = document.getElementById('form-nome').value.trim();
+                if (id) window.excluirProduto(id, nome);
+            };
+
+            const tbodyEstoque = document.getElementById('erp-table-body');
+            if (tbodyEstoque) {
+                const injetarBotoesExcluirLinha = () => {
+                    tbodyEstoque.querySelectorAll('tr').forEach(tr => {
+                        if (tr.querySelector('.btn-excluir-linha')) return;
+                        const btnEditar = tr.querySelector('button[onclick*="abrirModalProduto"]');
+                        if (!btnEditar) return;
+                        const match = (btnEditar.getAttribute('onclick') || '').match(/abrirModalProduto\(['"]?([^'")]+)['"]?\)/);
+                        if (!match) return;
+                        const id = match[1];
+                        const nomeCelula = tr.children[2] ? tr.children[2].textContent.trim().replace(/\s+/g, ' ') : '';
+                        const btnDel = document.createElement('button');
+                        btnDel.type = 'button';
+                        btnDel.className = 'btn-danger btn-excluir-linha';
+                        btnDel.style.marginLeft = '5px';
+                        btnDel.title = 'Excluir Produto';
+                        btnDel.innerHTML = '<i class="fa-solid fa-trash"></i>';
+                        btnDel.addEventListener('click', () => window.excluirProduto(id, nomeCelula));
+                        btnEditar.parentElement.appendChild(btnDel);
+                    });
+                };
+
+                const tableObserver = new MutationObserver(injetarBotoesExcluirLinha);
+                tableObserver.observe(tbodyEstoque, { childList: true });
+                injetarBotoesExcluirLinha();
+            }
+        })();
+    </script>
 </body>
 </html>

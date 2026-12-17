@@ -1440,6 +1440,8 @@ async function abrirModalProduto(id) {
             document.getElementById('form-nome').value = p.modelo || p.nome || '';
             document.getElementById('form-tamanho').value = p.tamanho || '';
             document.getElementById('form-cor').value = p.cor || '';
+            coresSelecionadasModal = [];
+            renderizarChipsCores();
             document.getElementById('form-sku').value = p.sku || '';
             document.getElementById('form-preco-custo').value = p.preco_custo != null ? p.preco_custo : 0;
             document.getElementById('form-preco').value = p.preco || 0;
@@ -1457,6 +1459,8 @@ async function abrirModalProduto(id) {
         document.getElementById('form-preco-custo').value = '';
         document.getElementById('form-tamanho').value = '';
         document.getElementById('form-cor').value = '';
+        coresSelecionadasModal = [];
+        renderizarChipsCores();
     }
 
     renderizarCategoriasProduto(categoriasDoProduto);
@@ -1485,6 +1489,34 @@ async function salvarPrecoCustoOutlet(produtoId, precoCusto, precoVenda) {
             margem_lucro_percentual: margem
         }]);
     if (error) throw error;
+}
+
+let coresSelecionadasModal = [];
+
+function renderizarChipsCores() {
+    const container = document.getElementById('form-cor-chips');
+    if (!container) return;
+    container.innerHTML = coresSelecionadasModal.map((c, idx) =>
+        `<span style="display:inline-flex; align-items:center; gap:6px; background:#f3e9eb; color:#640206; border:1px solid #d9b8be; padding:4px 10px; border-radius:999px; font-size:0.8rem; font-weight:600;">${c}<button type="button" onclick="removerCorLista(${idx})" style="background:none; border:none; color:#640206; cursor:pointer; font-weight:700; line-height:1;">&times;</button></span>`
+    ).join('');
+}
+
+function adicionarCorLista() {
+    const input = document.getElementById('form-cor');
+    if (!input) return;
+    const val = input.value.trim();
+    if (!val) return;
+    val.split(',').map(c => c.trim()).filter(Boolean).forEach(c => {
+        if (!coresSelecionadasModal.includes(c)) coresSelecionadasModal.push(c);
+    });
+    input.value = '';
+    renderizarChipsCores();
+    input.focus();
+}
+
+function removerCorLista(idx) {
+    coresSelecionadasModal.splice(idx, 1);
+    renderizarChipsCores();
 }
 
 async function salvarProduto(e) {
@@ -1576,7 +1608,8 @@ async function salvarProduto(e) {
             }
             registroSalvo = res.data[0];
         } else {
-            const coresLista = cor ? cor.split(',').map(c => c.trim()).filter(Boolean) : [];
+            const coresInput = cor ? cor.split(',').map(c => c.trim()).filter(Boolean) : [];
+            const coresLista = Array.from(new Set([...coresSelecionadasModal, ...coresInput]));
             if (coresLista.length > 1) {
                 const baseSku = payload.sku || '';
                 const payloads = coresLista.map((c, idx) => ({

@@ -11,7 +11,7 @@
         @import url('https://fonts.googleapis.com/css2?family=Droid+Sans:wght@400;700&family=Poppins:wght@400;600;700&display=swap');
 
         :root {
-            --brand-burgundy: #7C1826;
+            --brand-burgundy: #640206;
             --brand-gold: #b39659;
             --brand-text-dark: #333333;
             --brand-text-brown: #8C6A3E;
@@ -24,7 +24,7 @@
 
         * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Droid Sans', 'Poppins', sans-serif; }
         h1, h2, h3, h4, .section-title, .product-title, .price-current { font-family: 'Poppins', sans-serif; }
-        .top-announcement-bar { background: #4B0E17; color: #FFF; text-align: center; font-size: 0.78rem; padding: 7px 12px; letter-spacing: 0.3px; border-bottom: 1px solid rgba(179,150,89,0.4); }
+        .top-announcement-bar { background: #520104; color: #FFF; text-align: center; font-size: 0.78rem; padding: 7px 12px; letter-spacing: 0.3px; border-bottom: 1px solid rgba(179,150,89,0.28); }
         .top-announcement-bar strong { color: var(--brand-gold); }
         .footer-grid { max-width: 1200px; margin: 0 auto 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px; text-align: left; padding-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,0.14); }
         .footer-col h4 { color: var(--brand-gold); font-size: 0.9rem; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
@@ -38,7 +38,7 @@
         .ambient-particle { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: rgba(192,154,83,.42); box-shadow: 0 0 12px rgba(192,154,83,.38); animation: particleDrift var(--duration, 18s) ease-in-out infinite alternate; opacity: var(--opacity, .45); }
         @keyframes particleDrift { from { transform: translate3d(0, 18px, 0); } to { transform: translate3d(var(--drift, 24px), -55px, 0); } }
 
-        header { position: relative; z-index: 40; background: linear-gradient(135deg, #781827 0%, #5A111C 58%, #421019 100%); color: #FFF; padding: 14px 40px 0 40px; box-shadow: 0 10px 28px rgba(73,12,22,.18); border-bottom: 1px solid rgba(192,154,83,.42); }
+        header { position: relative; z-index: 40; background: #640206; color: #FFF; padding: 14px 40px 0 40px; box-shadow: none; border-bottom: 1px solid rgba(179,150,89,.25); }
         header::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,223,153,.8), transparent); }
         .header-top { display: flex; justify-content: space-between; align-items: center; padding-bottom: 16px; }
         .header-icons { font-size: 1.3rem; color: var(--brand-gold); cursor: pointer; display: flex; gap: 20px; align-items: center; min-width: 48px; }
@@ -49,18 +49,17 @@
             align-items: center;
             justify-content: center;
             cursor: pointer;
-            width: 250px;
-            height: 136px;
-            background: #F4F1EC;
-            border-radius: 14px;
-            border: 1.5px solid rgba(192, 154, 83, 0.85);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+            width: 220px;
+            height: 110px;
+            background: transparent;
+            border-radius: 0;
+            border: none;
+            box-shadow: none;
             overflow: hidden;
-            transition: transform 0.25s ease, box-shadow 0.25s ease;
+            transition: transform 0.25s ease;
         }
         .logo-container:hover {
             transform: translateY(-2px);
-            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
         }
         .logo-container img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
         .logo-container i, .logo-container h1 { display: none; }
@@ -68,7 +67,7 @@
         .cart-icon-wrapper { position: relative; cursor: pointer; }
         .cart-badge { position: absolute; top: -8px; right: -10px; background: var(--brand-gold); color: #000; font-size: 0.7rem; font-weight: 700; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
 
-        .category-navigation { position: relative; z-index: 35; background: rgba(96,18,29,.96); box-shadow: 0 8px 18px rgba(0,0,0,.12); backdrop-filter: blur(12px); }
+        .category-navigation { position: relative; z-index: 35; background: #640206; box-shadow: 0 6px 16px rgba(0,0,0,.14); }
         .category-bar, .category-subbar { display: flex; overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
         .category-bar { justify-content: flex-start; }
         .category-subbar { justify-content: center; background: #4B0E17; }

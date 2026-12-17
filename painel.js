@@ -1575,7 +1575,6 @@ async function salvarProduto(e) {
                 throw new Error('O banco não confirmou a atualização deste produto (verifique permissões/RLS de outlet_produtos).');
             }
             registroSalvo = res.data[0];
-            }
         } else {
             const coresLista = cor ? cor.split(',').map(c => c.trim()).filter(Boolean) : [];
             if (coresLista.length > 1) {

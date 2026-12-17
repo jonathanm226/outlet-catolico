@@ -1575,8 +1575,25 @@ async function salvarProduto(e) {
                 throw new Error('O banco não confirmou a atualização deste produto (verifique permissões/RLS de outlet_produtos).');
             }
             registroSalvo = res.data[0];
+            }
         } else {
-            const res = await _supabase
+            const coresLista = cor ? cor.split(',').map(c => c.trim()).filter(Boolean) : [];
+            if (coresLista.length > 1) {
+                const baseSku = payload.sku || '';
+                const payloads = coresLista.map((c, idx) => ({
+                    ...payload,
+                    nome: `${nome}${tamanho ? ` (${tamanho})` : ''} - ${c}`,
+                    cor: c,
+                    sku: baseSku ? `${baseSku}-${idx + 1}` : ''
+                }));
+                const res = await _supabase
+                    .from('outlet_produtos')
+                    .insert(payloads)
+                    .select();
+                if (res.error) throw res.error;
+                registroSalvo = res.data && res.data[0];
+            } else {
+                const res = await _supabase
                 .from('outlet_produtos')
                 .insert([payload])
                 .select();
@@ -1585,6 +1602,7 @@ async function salvarProduto(e) {
                 throw new Error('O banco não confirmou o cadastro do produto (verifique permissões/RLS de outlet_produtos).');
             }
             registroSalvo = res.data[0];
+            }
         }
 
         fotosProdutoModal.forEach(foto => {

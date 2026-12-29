@@ -94,6 +94,7 @@
 
         /* Grade de produtos */
         .titulo-secao { text-align: center; font-size: 20px; margin: 40px 0 32px; }
+        #fim-da-lista { height: 1px; }
         .grade { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 30px; align-items: start; }
         .item { position: relative; display: block; text-align: center; font-size: 12px; }
         .item-foto { position: relative; background: #F7F5F1; overflow: hidden; }
@@ -338,7 +339,7 @@
                     <small id="resultado-count" role="status">Carregando produtos...</small>
                 </div>
                 <div class="grade" id="product-grid"></div>
-                <button type="button" class="btn-vazado" id="btn-mais" onclick="mostrarMais()" hidden>Mostrar mais produtos</button>
+                <div id="fim-da-lista" hidden></div>
             </div>
         </section>
 
@@ -943,18 +944,28 @@
             el('resultado-count').textContent = `${total} ${total === 1 ? 'produto' : 'produtos'}`;
             if (total) renderizarCards(gruposListados.slice(0, quantosMostrar), el('product-grid'));
             else el('product-grid').innerHTML = `<p class="vazio">${filtroPromocoesAtivo ? 'Nenhum produto em promoção no momento.' : 'Nenhum produto encontrado.'}</p>`;
-            el('btn-mais').hidden = total <= quantosMostrar;
+            vigiarFimDaLista();
+        }
+
+        // Ao rolar perto do fim, os próximos produtos entram sozinhos até acabar a lista.
+        const observadorFim = new IntersectionObserver(entradas => {
+            if (entradas.some(e => e.isIntersecting)) mostrarMais();
+        }, { rootMargin: '1200px 0px' });
+
+        function vigiarFimDaLista() {
+            const fim = el('fim-da-lista');
+            observadorFim.unobserve(fim);
+            fim.hidden = gruposListados.length <= quantosMostrar;
+            if (!fim.hidden) observadorFim.observe(fim); // observar de novo reavalia a posição, mesmo se ainda estiver perto
         }
 
         function mostrarMais() {
             const grade = el('product-grid');
             const novos = document.createElement('div');
             renderizarCards(gruposListados.slice(quantosMostrar, quantosMostrar + PRODUTOS_POR_PAGINA), novos);
-            const primeiro = novos.firstElementChild;
             grade.append(...novos.children);
             quantosMostrar += PRODUTOS_POR_PAGINA;
-            el('btn-mais').hidden = gruposListados.length <= quantosMostrar;
-            if (primeiro) primeiro.focus({ preventScroll: true });
+            vigiarFimDaLista();
         }
 
         /* ======= PÁGINA DO PRODUTO ======= */

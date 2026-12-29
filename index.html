@@ -8,6 +8,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="categorias.js"></script>
     <script src="categorias-auto.js"></script>
+    <script src="colecoes.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Droid+Sans:wght@400;700&family=Poppins:wght@400;600;700&display=swap');
 
@@ -125,6 +126,28 @@
         .barra-filtro { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 30px; }
         .barra-filtro small { font-size: 11px; color: var(--marrom-suave); }
 
+        /* Coleções: pares de banners com as vitrines de cada coleção */
+        .voltar-colecoes { font-size: 12px; margin-top: 4px; }
+        .par-banners { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 56px; }
+        .par:first-child .par-banners { margin-top: 0; }
+        .par-banners a { display: block; overflow: hidden; background: var(--vinho); }
+        .par-banners img { display: block; width: 100%; height: auto; aspect-ratio: 2; transition: transform .4s; }
+        .par-banners a:hover img { transform: scale(1.015); }
+        .colecao-topo { display: flex; align-items: center; gap: 14px; margin: 34px 0 16px; }
+        .colecao-topo h2 { flex: 1; min-width: 0; font-size: 18px; }
+        .colecao-topo > a { font-size: 12px; white-space: nowrap; }
+        .colecao-setas { display: flex; gap: 6px; }
+        .colecao-setas button { display: grid; place-items: center; width: 40px; height: 40px; background: none; border: 1px solid var(--linha); }
+        .colecao-setas button:disabled { opacity: .35; cursor: default; }
+        .colecao-setas .icone { width: 17px; height: 17px; }
+        .trilho { --vao: 30px; --vistos: 4; display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - var(--vao) * (var(--vistos) - 1)) / var(--vistos)); gap: var(--vao); align-items: start; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 3px 0; }
+        .trilho::-webkit-scrollbar { display: none; }
+        .trilho .item { scroll-snap-align: start; }
+        .trilho .item:focus-visible { outline-offset: -2px; }
+        .trilho .item-foto { aspect-ratio: 1; }
+        .trilho .item-foto > img, .trilho .item-foto > img.pronta { width: 100%; height: 100%; aspect-ratio: 1 !important; object-fit: contain; }
+        .trilho .esqueleto { animation: pulsar 1.5s infinite; margin-bottom: 64px; }
+
         /* Produto */
         .produto { display: grid; grid-template-columns: 85px minmax(0, 1fr) minmax(0, 40.4%); gap: 16px; padding: 30px 30px 20px; align-items: start; }
         .produto-miniaturas { display: flex; flex-direction: column; gap: 16px; }
@@ -229,6 +252,11 @@
             .topo.compacto .topo-lado { align-self: center; }
             .frase h1, .frase h2 { max-width: 330px; }
             .grade { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 30px; }
+            .par-banners { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 48px; }
+            .trilho { --vao: 16px; --vistos: 2; }
+            .colecao-topo { flex-wrap: wrap; gap: 4px 12px; margin-top: 28px; }
+            .colecao-topo h2 { flex-basis: 100%; font-size: 16px; }
+            .colecao-topo > a { margin-right: auto; padding: 8px 0; }
             .produto { grid-template-columns: minmax(0, 1fr); padding-top: 24px; }
             .produto-miniaturas { display: none; }
             .produto-setas { display: flex; justify-content: space-between; padding: 6px 4px 0; }
@@ -337,7 +365,9 @@
                 <div class="barra-filtro">
                     <button type="button" class="link-sublinhado" onclick="abrirGaveta('gaveta-filtro')">Filtrar</button>
                     <small id="resultado-count" role="status">Carregando produtos...</small>
+                    <a class="link-sublinhado voltar-colecoes" id="voltar-colecoes" href="#/produtos" hidden>Voltar às coleções</a>
                 </div>
+                <div id="colecoes" hidden></div>
                 <div class="grade" id="product-grid"></div>
                 <div id="fim-da-lista" hidden></div>
             </div>
@@ -417,6 +447,7 @@
             <ul class="lista-categorias" data-categorias></ul>
             <h3>Disponibilidade</h3>
             <label class="opcao"><input type="checkbox" id="so-estoque">Apenas em estoque</label>
+            <button type="button" class="btn-vazado" onclick="limparFiltros()">Limpar filtros</button>
         </div>
     </aside>
 
@@ -516,6 +547,11 @@
         let categoriaSelecionadaPath = [];
         let filtroPromocoesAtivo = false;
         let termoBusca = '';
+        // Estado da página Produtos: 'produtos' (coleções), 'colecao', 'todos', 'categoria', 'promocoes' ou 'busca'.
+        const PAGINAS_VITRINE = ['produtos', 'colecao', 'todos', 'categoria', 'promocoes', 'busca'];
+        let modoVitrine = '';
+        let colecaoAtual = null;
+        let buscaTimer = null;
         let gruposListados = [];
         let quantosMostrar = PRODUTOS_POR_PAGINA;
         let rotaAtual = null;
@@ -575,9 +611,41 @@
         }
         function buscar(event) {
             event.preventDefault();
-            const termo = el('filtro-nome-loja').value.trim();
+            clearTimeout(buscaTimer);
             el('filtro-nome-loja').blur();
-            irPara(termo ? `#/busca/${encodeURIComponent(termo)}` : '#/produtos');
+            irPara(rotaBusca(el('filtro-nome-loja').value.trim()));
+        }
+        // Dentro de uma coleção a busca fica restrita a ela; sem termo, volta para a coleção ou para as coleções.
+        function rotaBusca(termo) {
+            const base = colecaoAtual ? `#/colecao/${colecaoAtual.id}` : '';
+            return termo ? `${base || '#'}/busca/${encodeURIComponent(termo)}` : base || '#/produtos';
+        }
+        // Na página Produtos os resultados aparecem enquanto a pessoa digita ou cola.
+        function buscarDigitando() {
+            clearTimeout(buscaTimer);
+            if (!el('sec-produtos').classList.contains('active')) return;
+            buscaTimer = setTimeout(() => {
+                const rota = rotaBusca(el('filtro-nome-loja').value.trim());
+                if (rota !== rotaAtual) trocarRota(rota, Boolean(termoBusca));
+            }, 250);
+        }
+        // Muda a rota sem fechar a gaveta aberta nem tirar o foco da busca.
+        function trocarRota(hash, substituir) {
+            history[substituir ? 'replaceState' : 'pushState'](null, '', hash);
+            navegouPorClique = true;
+            abrirRota(true);
+        }
+        function aplicarFiltros() {
+            quantosMostrar = PRODUTOS_POR_PAGINA;
+            if (modoVitrine === 'produtos') trocarRota('#/todos', false); else filtrarVitrine();
+        }
+        function redefinirFiltros() {
+            document.querySelector('input[name="ordem"][value="relevancia"]').checked = true;
+            el('so-estoque').checked = false;
+        }
+        function limparFiltros() {
+            redefinirFiltros();
+            irPara(colecaoAtual ? `#/colecao/${colecaoAtual.id}` : '#/produtos');
         }
         function posicionarBusca() {
             // No computador a busca abre no lugar da lupa; no celular fica abaixo da logo.
@@ -611,7 +679,7 @@
                 const ativa = aberta && categoriaSelecionadaPath.length === caminho.length;
                 return `<li><a href="${escaparHtml(linkCategoria(caminho))}"${ativa ? ' class="ativa"' : ''}>${escaparHtml(obterNomeCategoria(categoria))}</a>${filhas}</li>`;
             }).join('');
-            const html = `<li><a href="#/produtos">Todas</a></li>${montar(CATALOGO_CATEGORIAS, [])}<li><a href="#/promocoes"${filtroPromocoesAtivo ? ' class="ativa"' : ''}>Promoções</a></li>`;
+            const html = `<li><a href="#/todos"${modoVitrine === 'todos' ? ' class="ativa"' : ''}>Todas</a></li>${montar(CATALOGO_CATEGORIAS, [])}<li><a href="#/promocoes"${filtroPromocoesAtivo ? ' class="ativa"' : ''}>Promoções</a></li>`;
             document.querySelectorAll('[data-categorias]').forEach(lista => { lista.innerHTML = html; });
             const painel = (categorias, pai) => categorias.map(categoria => {
                 const caminho = [...pai, obterNomeCategoria(categoria)];
@@ -634,24 +702,28 @@
             });
         }
 
-        function abrirRota() {
+        function abrirRota(manterGaveta) {
+            clearTimeout(buscaTimer);
             const rota = location.hash || '#/';
             if (rotaAtual !== null) posicoes.set(rotaAtual, { y: window.scrollY, n: quantosMostrar });
             const guardada = navegouPorClique ? null : posicoes.get(rota);
             navegouPorClique = false;
             rotaAtual = rota;
-            fecharGavetas();
+            if (manterGaveta !== true) fecharGavetas();
 
             let partes;
             try { partes = rota.replace(/^#\/?/, '').split('/').map(decodeURIComponent); } catch (_) { partes = ['']; }
             const [pagina, ...resto] = partes;
 
-            if (['produtos', 'categoria', 'promocoes', 'busca'].includes(pagina)) {
+            colecaoAtual = pagina === 'colecao' && CATALOGO_COLECOES.find(c => c.id === resto[0]) || null;
+            modoVitrine = !PAGINAS_VITRINE.includes(pagina) ? '' : pagina === 'colecao' && !colecaoAtual ? 'produtos' : pagina;
+            if (modoVitrine) {
                 filtroPromocoesAtivo = pagina === 'promocoes';
                 categoriaSelecionadaPath = pagina === 'categoria' && encontrarCategoriaPorCaminho(resto) ? resto : [];
                 categoriaAtual = categoriaSelecionadaPath.join(' > ').toLocaleLowerCase();
-                termoBusca = pagina === 'busca' ? resto.join('/') : '';
-                el('filtro-nome-loja').value = termoBusca;
+                termoBusca = pagina === 'busca' ? resto.join('/') : colecaoAtual && resto[1] === 'busca' ? resto.slice(2).join('/') : '';
+                if (document.activeElement !== el('filtro-nome-loja')) el('filtro-nome-loja').value = termoBusca;
+                if (modoVitrine === 'produtos') redefinirFiltros();
                 quantosMostrar = guardada ? guardada.n : PRODUTOS_POR_PAGINA;
                 renderizarCategorias();
                 navegar('produtos');
@@ -755,12 +827,17 @@
         }
 
         function produtoCorrespondeCategoria(produto) {
-            if (categoriaAtual === '') return true;
+            if (colecaoAtual) return produtoDaColecao(produto, colecaoAtual);
+            return categoriaAtual === '' || produtoNaCategoria(produto, categoriaAtual);
+        }
+        function produtoNaCategoria(produto, alvo) {
             return categoriasDoProduto(produto).some(categoria => {
                 const caminho = categoria.toLocaleLowerCase();
-                return caminho === categoriaAtual || caminho.startsWith(`${categoriaAtual} > `);
+                return caminho === alvo || caminho.startsWith(`${alvo} > `);
             });
         }
+        // União das categorias da coleção: cada produto entra uma vez só.
+        const produtoDaColecao = (produto, colecao) => colecao.categorias.some(nome => produtoNaCategoria(produto, nome.toLocaleLowerCase()));
 
         function agruparProdutosPorModelo(lista) {
             const porModelo = new Map();
@@ -849,12 +926,14 @@
                 }
                 produtosCarregados = true;
                 renderizarInicio();
-                if (/^#\/(produtos|categoria|promocoes|busca)/.test(rotaAtual)) filtrarVitrine();
+                preencherColecoes();
+                if (modoVitrine) filtrarVitrine();
                 if (rotaAtual.startsWith('#/produto/')) abrirProduto(rotaAtual.split('/')[2]);
             } catch (err) {
                 console.error('Erro ao carregar produtos do banco:', err);
                 const mensagem = '<p class="vazio">Não foi possível carregar os produtos. Atualize a página ou verifique a conexão.</p>';
-                el('resultado-count').textContent = '';
+                el('resultado-count').textContent = modoVitrine === 'produtos' ? 'Não foi possível carregar os produtos. Atualize a página ou verifique a conexão.' : '';
+                document.querySelectorAll('.colecao').forEach(c => { c.hidden = true; });
                 ['destaques', 'product-grid', 'produto-pagina'].forEach(id => { el(id).innerHTML = mensagem; });
             }
         }
@@ -914,13 +993,24 @@
         }
 
         function filtrarVitrine() {
-            const partes = filtroPromocoesAtivo ? ['Promoções'] : categoriaSelecionadaPath;
-            const titulo = termoBusca ? `Resultados para “${termoBusca}”` : (partes[partes.length - 1] || 'Produtos');
+            const emColecoes = modoVitrine === 'produtos';
+            if (emColecoes) renderizarColecoes();
+            el('colecoes').hidden = !emColecoes;
+            el('product-grid').hidden = emColecoes;
+            el('voltar-colecoes').hidden = emColecoes;
+            const partes = filtroPromocoesAtivo ? ['Promoções'] : modoVitrine === 'todos' ? ['Todos os produtos'] : colecaoAtual ? [colecaoAtual.titulo] : categoriaSelecionadaPath;
+            const titulo = termoBusca ? `Resultados para “${termoBusca}”${colecaoAtual ? ` em ${colecaoAtual.titulo}` : ''}` : (partes[partes.length - 1] || 'Produtos');
             el('titulo-produtos').textContent = titulo;
             el('trilha-produtos').innerHTML = ['<a href="#/">Início</a>', partes.length || termoBusca ? '<a href="#/produtos">Produtos</a>' : '<span>Produtos</span>',
                 ...partes.map((nome, i) => i < partes.length - 1
                     ? `<a href="${escaparHtml(linkCategoria(partes.slice(0, i + 1)))}">${escaparHtml(nome)}</a>`
                     : `<span>${escaparHtml(nome)}</span>`)].join(' . ');
+            if (emColecoes) {
+                gruposListados = [];
+                vigiarFimDaLista();
+                if (produtosCarregados) el('resultado-count').textContent = `${CATALOGO_COLECOES.length} coleções`;
+                return;
+            }
             if (!produtosCarregados) return;
 
             const palavras = normalizarTexto(termoBusca).split(/\s+/).filter(Boolean);
@@ -937,6 +1027,76 @@
             const comparadores = { relevancia: porRelevancia, 'menor-preco': (a, b) => preco(a) - preco(b), 'maior-preco': (a, b) => preco(b) - preco(a), az: nome, za: (a, b) => nome(b, a) };
             gruposListados = agruparProdutosPorModelo(filtrados).sort(comparadores[ordem]);
             mostrarListados();
+        }
+
+        /* ======= COLEÇÕES ======= */
+        const linkColecao = colecao => `#/colecao/${colecao.id}`;
+        // Montada só na primeira vez em que a página Produtos abre, para a página inicial não baixar os banners.
+        function renderizarColecoes() {
+            const raiz = el('colecoes');
+            if (raiz.children.length) return;
+            const banner = (c, i) => {
+                const base = `assets/banners/colecoes/${c.arquivo}`;
+                return `<a href="${linkColecao(c)}" aria-label="Ver coleção ${escaparHtml(c.titulo)}"><img ${i < 2 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" width="1600" height="800" alt="" sizes="(max-width: 767px) calc(100vw - 60px), calc(50vw - 38px)" srcset="${base}-800.webp 800w, ${base}-1600.webp 1600w" src="${base}-1600.webp"></a>`;
+            };
+            const vitrine = c => `<section class="colecao" data-colecao="${c.id}" aria-labelledby="titulo-${c.id}">
+                <div class="colecao-topo">
+                    <h2 id="titulo-${c.id}">${escaparHtml(c.titulo)}</h2>
+                    <a class="link-sublinhado" href="${linkColecao(c)}" aria-label="Ver coleção ${escaparHtml(c.titulo)}">Ver coleção</a>
+                    <div class="colecao-setas" hidden>
+                        <button type="button" data-passo="-1" aria-label="Produtos anteriores de ${escaparHtml(c.titulo)}"><svg class="icone"><use href="#i-esq"/></svg></button>
+                        <button type="button" data-passo="1" aria-label="Próximos produtos de ${escaparHtml(c.titulo)}"><svg class="icone"><use href="#i-dir"/></svg></button>
+                    </div>
+                </div>
+                <div class="trilho">${'<div class="item" aria-hidden="true"><div class="item-foto esqueleto"></div></div>'.repeat(4)}</div>
+            </section>`;
+            let html = '';
+            for (let i = 0; i < CATALOGO_COLECOES.length; i += 2) {
+                const par = CATALOGO_COLECOES.slice(i, i + 2);
+                html += `<div class="par"><div class="par-banners">${par.map((c, n) => banner(c, i + n)).join('')}</div>${par.map(vitrine).join('')}</div>`;
+            }
+            raiz.innerHTML = html + '<a class="btn-vazado" href="#/todos">Ver todos os produtos</a>';
+            raiz.querySelectorAll('.colecao').forEach(secao => {
+                const trilho = secao.querySelector('.trilho');
+                secao.querySelectorAll('[data-passo]').forEach(botao => botao.addEventListener('click', () => {
+                    trilho.scrollBy({ left: botao.dataset.passo * (trilho.clientWidth + parseFloat(getComputedStyle(trilho).columnGap)), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+                }));
+                trilho.addEventListener('scroll', () => atualizarSetas(secao), { passive: true });
+                observadorTrilhos.observe(trilho);
+            });
+            preencherColecoes();
+        }
+
+        const observadorTrilhos = new ResizeObserver(entradas => entradas.forEach(e => atualizarSetas(e.target.closest('.colecao'))));
+        function atualizarSetas(secao) {
+            const trilho = secao.querySelector('.trilho');
+            const sobra = trilho.scrollWidth - trilho.clientWidth;
+            if (!trilho.clientWidth) return; // página Produtos fechada
+            secao.querySelector('.colecao-setas').hidden = !produtosCarregados || sobra <= 2;
+            const [anterior, proximo] = secao.querySelectorAll('[data-passo]');
+            anterior.disabled = trilho.scrollLeft <= 2;
+            proximo.disabled = trilho.scrollLeft >= sobra - 2;
+        }
+
+        // Até 8 produtos com foto e estoque, ofertas primeiro; se não houver 4, completa com outros da mesma coleção.
+        function gruposDaVitrine(colecao) {
+            const grupos = agruparProdutosPorModelo(todosProdutos.filter(p => produtoDaColecao(p, colecao)));
+            // Cadastros repetidos com o mesmo nome aparecem uma vez só na vitrine; na coleção aparecem todos.
+            const semRepetir = lista => [...new Map(lista.map(g => [normalizarTexto(g.modelo).trim(), g]).reverse()).values()].reverse();
+            const emOferta = g => emPromocao(varianteInicial(g));
+            const pronto = g => grupoTemFoto(g) && grupoTemEstoque(g);
+            const lista = semRepetir(grupos.sort((a, b) => (pronto(b) - pronto(a)) || (emOferta(b) - emOferta(a)) || (grupoTemEstoque(b) - grupoTemEstoque(a)) || (grupoTemFoto(b) - grupoTemFoto(a))));
+            return lista.slice(0, Math.min(8, Math.max(4, lista.filter(pronto).length)));
+        }
+
+        function preencherColecoes() {
+            if (!produtosCarregados) return;
+            el('colecoes').querySelectorAll('.colecao').forEach(secao => {
+                const grupos = gruposDaVitrine(CATALOGO_COLECOES.find(c => c.id === secao.dataset.colecao));
+                secao.hidden = !grupos.length;
+                renderizarCards(grupos, secao.querySelector('.trilho'));
+                atualizarSetas(secao);
+            });
         }
 
         function mostrarListados() {
@@ -1130,8 +1290,9 @@
                 fecharGavetas(); fecharCarrinho(); fecharCheckout();
             });
             window.addEventListener('hashchange', abrirRota);
-            el('opcoes-ordem').addEventListener('change', () => { quantosMostrar = PRODUTOS_POR_PAGINA; filtrarVitrine(); });
-            el('so-estoque').addEventListener('change', () => { quantosMostrar = PRODUTOS_POR_PAGINA; filtrarVitrine(); });
+            el('opcoes-ordem').addEventListener('change', aplicarFiltros);
+            el('so-estoque').addEventListener('change', aplicarFiltros);
+            el('filtro-nome-loja').addEventListener('input', buscarDigitando);
             // Fecha o painel de categorias depois da escolha, mesmo com o mouse ainda em cima.
             const mega = el('tem-mega');
             mega.addEventListener('click', event => {

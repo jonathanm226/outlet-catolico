@@ -840,7 +840,7 @@
         /* ======= PRODUTOS ======= */
         async function carregarProdutos() {
             try {
-                const [produtos, comFoto, capas, descricoes] = await Promise.all([
+                const [produtos, comFoto, capas, descricoes, fotosAntigas] = await Promise.all([
                     _supabase
                         .from('outlet_produtos')
                         .select('id,sku,nome,modelo,tamanho,cor,categorias,descricao,preco,estoque,peso_kg,comprimento_cm,largura_cm,altura_cm,preco_promocional,promocao_fim')
@@ -848,7 +848,8 @@
                     _supabase.from('outlet_produtos').select('id').not('imagem_url', 'is', null).neq('imagem_url', ''),
                     // Todas as capas de uma vez; fotos antigas gravadas dentro do banco são pesadas e continuam sob demanda.
                     _supabase.from('outlet_produtos').select('id,imagem_url').like('imagem_url', 'http%'),
-                    fetch('descricoes.json').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+                    fetch('descricoes.json').then(r => r.ok ? r.json() : {}).catch(() => ({})),
+                    fetch('fotos.json').then(r => r.ok ? r.json() : {}).catch(() => ({}))
                 ]);
                 if (produtos.error) throw produtos.error;
                 todosProdutos = produtos.data || [];
@@ -858,7 +859,16 @@
                     todosProdutos.forEach(p => { if (urls.has(p.id)) { p.imagem_url = urls.get(p.id); p._capaCarregada = true; } });
                 }
                 if (comFoto.error) console.warn('Não foi possível listar os produtos com foto:', comFoto.error);
-                else idsComFoto = new Set(comFoto.data.map(p => String(p.id)));
+                else {
+                    idsComFoto = new Set(comFoto.data.map(p => String(p.id)));
+                    // Fotos da loja antiga, só para cadastros sem foto: a cadastrada no painel sempre tem prioridade.
+                    todosProdutos.forEach(p => {
+                        const fotos = fotosAntigas[p.id];
+                        if (!fotos || idsComFoto.has(String(p.id))) return;
+                        Object.assign(p, { imagem_url: fotos[0], imagens_urls: fotos, _capaCarregada: true, _galeriaCarregada: true });
+                        idsComFoto.add(String(p.id));
+                    });
+                }
                 produtosCarregados = true;
                 renderizarInicio();
                 if (/^#\/(produtos|categoria|promocoes|busca)/.test(rotaAtual)) filtrarVitrine();

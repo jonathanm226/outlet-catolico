@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="categorias.js"></script>
+    <script src="categorias-auto.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Droid+Sans:wght@400;700&family=Poppins:wght@400;600;700&display=swap');
 
@@ -101,7 +102,7 @@
         .item-foto img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; opacity: 0; transition: opacity .3s, transform .3s; }
         .item-foto img.pronta { aspect-ratio: auto; height: auto; opacity: 1; }
         .sem-foto { width: 100%; aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: var(--areia); color: var(--marrom-suave); font-size: 11px; }
-        .sem-foto img { width: 34%; opacity: .55; }
+        .sem-foto img, .item-foto .sem-foto img { width: 34%; aspect-ratio: auto; height: auto; object-fit: contain; opacity: .55; }
         .item-nome { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 10px 0 7px; color: var(--marrom-suave); }
         .item:hover .item-foto > img { transform: scale(1.04); }
         .preco-antigo { color: #A79E90; text-decoration: line-through; margin-left: 8px; }
@@ -665,27 +666,6 @@
             window.scrollTo(0, guardada ? guardada.y : 0);
         }
 
-        const PALAVRAS_CATEGORIA_LEGADO = {
-            'terços e dezenas': ['terco', 'tercos', 'dezena', 'dezenas', 'rosario'],
-            'crucifixos': ['crucifixo', 'cruz'],
-            'acessórios para carro': ['carro', 'veiculo', 'retrovisor'],
-            'capelas e adornos': ['capela', 'adorno', 'santuario', 'oratorio'],
-            'camisas': ['camisa', 'camiseta', 'baby look', 'babylook'],
-            'acessórios religiosos': ['pulseira', 'cordao', 'colar', 'escapulario', 'anel', 'brinco', 'folheado'],
-            'medalhas e bótons': ['medalha', 'boton', 'broche'],
-            'imagens': ['imagem', 'imagens', 'nossa senhora', 'sagrada familia', 'santo', 'santa', 'sao ', 'jesus', 'aparecida'],
-            'chaveiros': ['chaveiro'],
-            'quadros': ['quadro', 'tela', 'moldura'],
-            'livros e devocionais': ['livro', 'devocional', 'novena', 'oracao', 'diario', 'catecismo'],
-            'bíblias': ['biblia', 'biblias'],
-            'luminárias': ['luminaria', 'abajur', 'led'],
-            'presentes e lembrancinhas': ['presente', 'lembrancinha', 'lembranca', 'batizado', 'eucaristia', 'crisma', 'casamento', 'kit'],
-            'natal e presépios': ['natal', 'presepio', 'manjedoura'],
-            'velas e artigos de oração': ['vela', 'velas', 'incenso', 'agua benta', 'castical'],
-            'variedades': ['variedade'],
-            'produtos infantil': ['infantil', 'crianca', 'kids', 'naninha', 'boneco', 'jogo']
-        };
-
         function normalizarTexto(texto) {
             return String(texto || '')
                 .normalize('NFD')
@@ -766,22 +746,19 @@
             Object.assign(p, data, { _capaCarregada: true, _galeriaCarregada: true });
         }
 
+        // Vale a categoria marcada no painel; sem ela, a deduzida pelo tipo do produto (categorias-auto.js).
+        function categoriasDoProduto(p) {
+            const marcadas = Array.isArray(p.categorias) ? p.categorias.filter(c => typeof c === 'string' && c.trim()) : [];
+            if (marcadas.length) return marcadas;
+            return p._categorias ||= deduzirCategorias(p.nome || p.modelo, p.sku, descricaoProduto(p));
+        }
+
         function produtoCorrespondeCategoria(produto) {
             if (categoriaAtual === '') return true;
-            if (Array.isArray(produto.categorias) && produto.categorias.length > 0) {
-                return produto.categorias.some(categoria => {
-                    if (typeof categoria !== 'string') return false;
-                    const caminho = categoria.toLocaleLowerCase();
-                    return caminho === categoriaAtual || caminho.startsWith(`${categoriaAtual} > `);
-                });
-            }
-            const textoProduto = normalizarTexto(`${produto.modelo || ''} ${produto.nome || ''} ${produto.sku || ''}`);
-            const palavrasRaiz = PALAVRAS_CATEGORIA_LEGADO[categoriaAtual] || [];
-            const tokensCaminho = categoriaSelecionadaPath
-                .flatMap(parte => normalizarTexto(parte).split(/\s+/))
-                .filter(token => token.length >= 4);
-            const palavras = [...new Set([...palavrasRaiz, ...tokensCaminho])];
-            return palavras.some(palavra => textoProduto.includes(palavra));
+            return categoriasDoProduto(produto).some(categoria => {
+                const caminho = categoria.toLocaleLowerCase();
+                return caminho === categoriaAtual || caminho.startsWith(`${categoriaAtual} > `);
+            });
         }
 
         function agruparProdutosPorModelo(lista) {
@@ -991,10 +968,9 @@
             const produto = grupo.produtos.find(p => String(p.id) === String(id));
             renderizarProduto(pagina, grupo, produto, true);
 
-            const categorias = p => Array.isArray(p.categorias) ? p.categorias : [];
             const palavra = normalizarTexto(grupo.modelo).split(/\s+/)[0];
             const similares = grupos.filter(g => g !== grupo && grupoTemFoto(g) && grupoTemEstoque(g) && (
-                g.produtos.some(p => categorias(p).some(c => categorias(produto).includes(c)))
+                g.produtos.some(p => categoriasDoProduto(p).some(c => categoriasDoProduto(produto).includes(c)))
                 || normalizarTexto(g.modelo).split(/\s+/)[0] === palavra)).slice(0, 4);
             el('similares-bloco').hidden = !similares.length;
             if (similares.length) renderizarCards(similares, el('similares'));
@@ -1015,7 +991,7 @@
             const temCor = grupo.produtos.some(p => (p.cor || '').trim());
             const temTamanho = grupo.produtos.some(p => (p.tamanho || '').trim());
             const sufixo = paginaPropria ? 'pagina' : 'destaque';
-            const categorias = Array.isArray(produto.categorias) ? [...produto.categorias].sort((a, b) => b.length - a.length) : [];
+            const categorias = [...categoriasDoProduto(produto)].sort((a, b) => b.length - a.length);
             const caminho = categorias.length ? String(categorias[0]).split(' > ') : [];
 
             raiz.innerHTML = `
